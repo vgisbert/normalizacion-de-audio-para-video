@@ -1,0 +1,8 @@
+# Dependencias base de Normaliza (arquitectura 100 % FFmpeg Streaming + CustomTkinter, sin ONNX)
+
+customtkinter>=5.2.0
+packaging>=24.0
+
+# Dependencias opcionales según funcionalidades finales de UI / empaquetado:
+# tkinterdnd2>=0.4.2    # Arrastrar y soltar (Drag & Drop) nativo en Windows
+# pyinstaller>=6.10.0   # Solo para la fase final de compilación de Normaliza.exe

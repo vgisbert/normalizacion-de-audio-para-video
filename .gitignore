@@ -1,0 +1,90 @@
+# Entornos virtuales Python
+.venv/
+venv/
+env/
+ENV/
+
+# Caché, pruebas y artefactos de Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.coverage
+htmlcov/
+
+# Empaquetado, accesos directos locales y ejecutables compilados
+dist/
+build/*
+!build/.gitkeep
+*.spec
+*.exe
+*.dll
+*.lnk
+
+# Copias de seguridad locales (subcarpetas fechadas sin ZIP)
+backups/*
+!backups/.gitkeep
+
+# Binarios locales y paquetes descargados de FFmpeg
+bin/*
+!bin/.gitkeep
+ffmpeg.exe
+ffprobe.exe
+ffplay.exe
+*.zip
+*.7z
+
+# Configuración local generada en ejecución
+config.json
+user_config.json
+settings.json
+
+# Logs, bloqueos de instancia, preescucha y temporales
+logs/
+*.log
+temp/
+tmp/
+preview/
+*.tmp
+*.part
+*.lock
+*.pid
+
+# Vídeos de muestra, carpetas de pruebas y archivos multimedia
+Original/
+test_input/
+test_output/
+samples/
+*.mp4
+*.MP4
+*.mkv
+*.MKV
+*.mov
+*.MOV
+*.mts
+*.MTS
+*.m2ts
+*.avi
+*.webm
+*.aac
+*.wav
+*.mp3
+*.m4a
+
+# Documentación Word original y archivos temporales de Office
+*.docx
+~$*.docx
+~$*.xlsx
+~$*.pptx
+
+# Configuración de editores/IDE
+.vscode/
+.idea/
+
+# Archivos del sistema operativo
+Thumbs.db
+desktop.ini
+.DS_Store

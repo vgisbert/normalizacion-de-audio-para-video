@@ -1,0 +1,6 @@
+# Versiones fijadas iniciales (coherentes con el entorno de desarrollo actual)
+# Regenerar desde el entorno virtual (.venv) con `pip freeze` una vez confirmadas las dependencias definitivas.
+
+customtkinter==6.0.0
+darkdetect==0.8.0
+packaging==26.3
