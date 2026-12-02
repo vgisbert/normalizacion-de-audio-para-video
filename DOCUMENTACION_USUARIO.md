@@ -71,3 +71,8 @@ Conviene tener en cuenta un detalle sencillo: **LUFS** no es un efecto que "comp
 - **Vídeo con idiomas mezclados en L y R**: toma el canal derecho como referencia y genera un MP4 en mono limpio.
 - **Vídeo multipista**: selecciona y confirma la pista bilingüe del idioma configurado (por ejemplo `E-S` en grabaciones multipista) y genera el MP4 normalizado.
 - **Desfase de duración entre imagen y sonido**: si el vídeo dura más que el audio (o viceversa), completa la parte más corta para no recortar contenido.
+
+## 5. Aviso y soporte
+
+> **Este proyecto se presenta tal y como está (*as is*), sin garantía de ningún tipo.**  
+> **No se admiten *issues* ni se ofrece soporte técnico o atención de incidencias en GitHub.** Cualquier uso o modificación se realiza bajo la exclusiva responsabilidad del usuario.

@@ -94,3 +94,8 @@ Normalización de audio para vídeo/
 
 - [Documentación técnica](DOCUMENTACION_TECNICA.md)
 - [Documentación de usuario](DOCUMENTACION_USUARIO.md)
+
+## Aviso y exención de responsabilidad
+
+> **Este proyecto se presenta tal y como está (*as is*), sin garantía de ningún tipo.**  
+> **No se admiten *issues*, informes de errores ni solicitudes de soporte o cambios.** Se comparte únicamente con fines informativos y de referencia; cualquier uso o adaptación queda bajo la responsabilidad de quien lo utilice.
