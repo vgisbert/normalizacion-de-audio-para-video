@@ -249,6 +249,129 @@ def parse_astats_stderr(stderr_text: str) -> ChannelStats:
     raise RuntimeError("No se pudieron leer estadísticas de audio (astats) desde FFmpeg.")
 
 
+_MP3_VALID_SAMPLE_RATES: tuple[int, ...] = (
+    8000,
+    11025,
+    12000,
+    16000,
+    22050,
+    24000,
+    32000,
+    44100,
+    48000,
+)
+_MP3_MPEG1_BITRATES: tuple[int, ...] = (
+    32,
+    40,
+    48,
+    56,
+    64,
+    80,
+    96,
+    112,
+    128,
+    160,
+    192,
+    224,
+    256,
+    320,
+)
+_MP3_MPEG2_BITRATES: tuple[int, ...] = (
+    8,
+    16,
+    24,
+    32,
+    40,
+    48,
+    56,
+    64,
+    80,
+    96,
+    112,
+    128,
+    144,
+    160,
+)
+_LOSSLESS_AUDIO_CODECS: frozenset[str] = frozenset(
+    {
+        "flac",
+        "alac",
+        "wavpack",
+        "ape",
+        "tta",
+        "mlp",
+        "truehd",
+        "dst",
+        "dsd_lsbf",
+        "dsd_msbf",
+    }
+)
+
+
+def is_lossless_audio_codec(codec_name: str | None) -> bool:
+    """Devuelve True si el códec de audio de entrada es sin pérdida o PCM sin comprimir."""
+    codec = (codec_name or "").strip().lower()
+    return codec.startswith("pcm_") or codec in _LOSSLESS_AUDIO_CODECS
+
+
+def select_mp3_sample_rate(source_sample_rate: int) -> int:
+    """Devuelve la frecuencia de muestreo MP3 estándar equivalente a la original."""
+    if source_sample_rate <= 0:
+        return 44100
+    if source_sample_rate in _MP3_VALID_SAMPLE_RATES:
+        return source_sample_rate
+    if source_sample_rate > 48000:
+        return 44100 if source_sample_rate % 44100 == 0 else 48000
+    for valid_sr in _MP3_VALID_SAMPLE_RATES:
+        if valid_sr >= source_sample_rate:
+            return valid_sr
+    return 48000
+
+
+def compute_mp3_encoding_params(
+    stream: AudioStreamInfo,
+    *,
+    mono_out: bool,
+    format_bit_rate: int | None = None,
+) -> tuple[int, str]:
+    """Calcula `(sample_rate_hz, bitrate_str)` para MP3 equivalente a la calidad original."""
+    sample_rate = select_mp3_sample_rate(stream.sample_rate)
+    valid_bitrates = _MP3_MPEG1_BITRATES if sample_rate >= 32000 else _MP3_MPEG2_BITRATES
+    codec = (stream.codec_name or "").strip().lower()
+
+    if is_lossless_audio_codec(codec):
+        desired = 192 if mono_out else 320
+        chosen = min(valid_bitrates[-1], desired)
+        chosen = min(valid_bitrates, key=lambda b: abs(b - chosen))
+        return sample_rate, f"{chosen}k"
+
+    raw_bps = stream.bit_rate or format_bit_rate
+    if raw_bps is not None and raw_bps > 0:
+        src_kbps = raw_bps / 1000.0
+        if codec == "opus":
+            equiv_mult = 1.30
+        elif codec in ("aac", "vorbis", "wmav2", "wmapro"):
+            equiv_mult = 1.15
+        else:
+            equiv_mult = 1.0
+
+        channel_mult = 0.65 if (stream.channels >= 2 and mono_out) else 1.0
+        target_kbps = src_kbps * equiv_mult * channel_mult
+        if stream.channels >= 2 and mono_out:
+            min_mono = 64.0 if sample_rate >= 32000 else 32.0
+            target_kbps = max(min_mono, target_kbps)
+
+        if codec == "mp3" and channel_mult == 1.0:
+            chosen = min(valid_bitrates, key=lambda b: abs(b - target_kbps))
+        else:
+            chosen = next((b for b in valid_bitrates if b >= target_kbps), valid_bitrates[-1])
+        return sample_rate, f"{chosen}k"
+
+    fallback = 128 if mono_out else 192
+    chosen = min(valid_bitrates, key=lambda b: abs(b - min(fallback, valid_bitrates[-1])))
+    return sample_rate, f"{chosen}k"
+
+
 def _db_to_linear(db_value: float) -> float:
     return 10.0 ** (db_value / 20.0)
 
@@ -403,6 +526,15 @@ class AudioNormalizationPipeline:
         t0 = time.perf_counter()
         cfg = settings or DspSettings()
         stream = _select_audio_stream(task)
+        source_media = (
+            task.archived_original_path
+            if (
+                not task.source_path.exists()
+                and task.archived_original_path is not None
+                and task.archived_original_path.exists()
+            )
+            else task.source_path
+        )
         filters: list[str] = []
 
         if stream.channels >= 2 and task.invert_lr:
@@ -454,7 +586,7 @@ class AudioNormalizationPipeline:
             "-progress",
             "pipe:1",
             "-i",
-            str(task.source_path),
+            str(source_media),
             "-vn",
             "-sn",
             "-dn",
@@ -498,17 +630,18 @@ class AudioNormalizationPipeline:
         progress_callback: Callable[[float], None] | None = None,
         cancel_event: threading.Event | None = None,
     ) -> Path:
-        """Pasada 2: aplica pasa banda, ganancias, compensación de duración y exporta MP4."""
+        """Pasada 2: aplica pasa banda, ganancias y exporta MP4 (vídeo) o MP3 (solo audio)."""
         cfg = settings or DspSettings()
         stream = _select_audio_stream(task)
         mono_out = _is_mono_output(task, stream)
+        is_audio_only = task.probe.is_audio_only
 
         max_dur = task.probe.max_duration_seconds
         video_dur = task.probe.video_duration_seconds or max_dur
         audio_dur = stream.duration_seconds or max_dur
-        pad_video_s = max(0.0, max_dur - video_dur)
-        need_video_pad = pad_video_s > cfg.duration_tolerance_s
-        need_audio_pad = (max_dur - audio_dur) > cfg.duration_tolerance_s
+        pad_video_s = 0.0 if is_audio_only else max(0.0, max_dur - video_dur)
+        need_video_pad = (not is_audio_only) and (pad_video_s > cfg.duration_tolerance_s)
+        need_audio_pad = (not is_audio_only) and ((max_dur - audio_dur) > cfg.duration_tolerance_s)
 
         limiter_filter = _build_limiter_filter(cfg)
 
@@ -516,7 +649,7 @@ class AudioNormalizationPipeline:
         bp_chain = f"highpass=f={cfg.bandpass_low_hz}:p=2,lowpass=f={cfg.bandpass_high_hz}:p=2"
 
         if mono_out:
-            # Canal R (o mono) normalizado a -1 dB con limitador
+            # Canal R (o mono) normalizado con limitador
             if stream.channels >= 2:
                 pre_mono = "pan=mono|c0=c0" if task.invert_lr else "pan=mono|c0=c1"
                 base_chain = f"{a_in}{pre_mono},{bp_chain}"
@@ -540,6 +673,67 @@ class AudioNormalizationPipeline:
             )
             audio_bitrate = "192k"
 
+        t0 = time.perf_counter()
+
+        if is_audio_only:
+            mp3_sr, mp3_bitrate = compute_mp3_encoding_params(
+                stream,
+                mono_out=mono_out,
+                format_bit_rate=task.probe.format_bit_rate,
+            )
+            partial_path = output_path.with_suffix(".part.mp3")
+            partial_path.parent.mkdir(parents=True, exist_ok=True)
+            partial_path.unlink(missing_ok=True)
+
+            cmd = [
+                str(self.ffmpeg_path),
+                "-y",
+                "-hide_banner",
+                "-nostats",
+                "-progress",
+                "pipe:1",
+                "-i",
+                str(task.source_path),
+                "-vn",
+                "-sn",
+                "-dn",
+                "-filter_complex",
+                filter_complex,
+                "-map",
+                "[aout]",
+                "-map_metadata",
+                "0",
+                "-c:a",
+                "libmp3lame",
+                "-ar",
+                str(mp3_sr),
+                "-b:a",
+                mp3_bitrate,
+            ]
+            if not mono_out:
+                cmd.extend(["-joint_stereo", "0"])
+            cmd.extend(["-id3v2_version", "3", "-f", "mp3", str(partial_path)])
+
+            _run_ffmpeg(
+                cmd,
+                total_duration_s=audio_dur,
+                progress_callback=progress_callback,
+                cancel_event=cancel_event,
+                partial_file=partial_path,
+            )
+            partial_path.replace(output_path)
+            elapsed = time.perf_counter() - t0
+            logger.info(
+                "Pasada 2 audio completada en %.2fs [%s | codec_origen=%s | sr=%d Hz | bitrate=%s | salida=%s]",
+                elapsed,
+                task.source_path.name,
+                stream.codec_name,
+                mp3_sr,
+                mp3_bitrate,
+                output_path.name,
+            )
+            return output_path
+
         v_map = "0:v:0"
         if need_video_pad:
             filter_complex = (
@@ -548,7 +742,6 @@ class AudioNormalizationPipeline:
             )
             v_map = "[vout]"
 
-        t0 = time.perf_counter()
         can_copy_video = (task.probe.video_codec == "h264") and (not need_video_pad)
         partial_path = output_path.with_suffix(".part.mp4")
         partial_path.parent.mkdir(parents=True, exist_ok=True)
@@ -712,8 +905,7 @@ class AudioNormalizationPipeline:
             equal_lr=task.equal_lr,
         )
 
-        # 2) Exportar clip ANTES (10 s)
-        before_af = "pan=stereo|c0=c1|c1=c0" if (task.invert_lr and stream.channels >= 2) else "anull"
+        # 2) Exportar clip ANTES (10 s exactos del original, sin alterar canales)
         cmd_before = [
             str(self.ffmpeg_path),
             "-y",
@@ -733,7 +925,7 @@ class AudioNormalizationPipeline:
             "-map",
             f"0:{stream.stream_index}",
             "-af",
-            before_af,
+            "anull",
             "-c:a",
             "pcm_s16le",
             str(before_wav),

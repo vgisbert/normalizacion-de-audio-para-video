@@ -179,7 +179,7 @@ class TestSmartFileTableSelection(unittest.TestCase):
     def test_rows_have_selection_checkbox_and_no_remove_button(self) -> None:
         t1 = self._sample_task("C:/Videos/CarpetaA/v1.mp4")
         self.table.add_task(t1)
-        row = self.table._rows[t1.task_id]
+        row = self.table._visible_rows[t1.task_id]
         self.assertFalse(hasattr(row, "remove_btn"))
         self.assertTrue(row.select_var.get())
         self.assertTrue(self.table.select_all_var.get())
@@ -196,53 +196,53 @@ class TestSmartFileTableSelection(unittest.TestCase):
 
         fk_a = _folder_key(Path("C:/Videos/CarpetaA"))
         fk_b = _folder_key(Path("C:/Videos/CarpetaB"))
-        self.assertEqual(len(self.table._folder_headers), 2)
+        self.assertEqual(len(self.table._folder_order), 2)
         self.assertTrue(self.table.select_all_var.get())
-        self.assertTrue(self.table._folder_headers[fk_a].select_var.get())
-        self.assertTrue(self.table._folder_headers[fk_b].select_var.get())
+        self.assertTrue(self.table._visible_folders[fk_a].select_var.get())
+        self.assertTrue(self.table._visible_folders[fk_b].select_var.get())
         self.assertEqual(self.table.file_header_label.cget("text"), "Archivo (4/4)")
 
         # Deseleccionar un archivo de CarpetaA desmarca CarpetaA y Seleccionar todo
-        self.table._rows[t_a1.task_id].select_chk.toggle()
+        self.table._visible_rows[t_a1.task_id].select_chk.toggle()
         self.assertFalse(t_a1.selected)
         self.assertTrue(t_a2.selected)
         self.assertTrue(t_a3.selected)
         self.assertTrue(t_b1.selected)
-        self.assertFalse(self.table._folder_headers[fk_a].select_var.get())
-        self.assertTrue(self.table._folder_headers[fk_b].select_var.get())
+        self.assertFalse(self.table._visible_folders[fk_a].select_var.get())
+        self.assertTrue(self.table._visible_folders[fk_b].select_var.get())
         self.assertFalse(self.table.select_all_var.get())
         self.assertEqual(self.table.file_header_label.cget("text"), "Archivo (3/4)")
 
         # Pulsar el tic de CarpetaA (parcial -> marcado) selecciona toda CarpetaA y restaura Seleccionar todo
-        self.table._folder_headers[fk_a].select_chk.toggle()
+        self.table._visible_folders[fk_a].select_chk.toggle()
         self.assertTrue(all(t.selected for t in (t_a1, t_a2, t_a3, t_b1)))
-        self.assertTrue(self.table._folder_headers[fk_a].select_var.get())
+        self.assertTrue(self.table._visible_folders[fk_a].select_var.get())
         self.assertTrue(self.table.select_all_var.get())
         self.assertEqual(self.table.file_header_label.cget("text"), "Archivo (4/4)")
 
         # Pulsar el tic de CarpetaA de nuevo deselecciona toda CarpetaA sin tocar CarpetaB
-        self.table._folder_headers[fk_a].select_chk.toggle()
+        self.table._visible_folders[fk_a].select_chk.toggle()
         self.assertFalse(t_a1.selected)
         self.assertFalse(t_a2.selected)
         self.assertFalse(t_a3.selected)
         self.assertTrue(t_b1.selected)
-        self.assertFalse(self.table._folder_headers[fk_a].select_var.get())
-        self.assertTrue(self.table._folder_headers[fk_b].select_var.get())
+        self.assertFalse(self.table._visible_folders[fk_a].select_var.get())
+        self.assertTrue(self.table._visible_folders[fk_b].select_var.get())
         self.assertFalse(self.table.select_all_var.get())
         self.assertEqual(self.table.file_header_label.cget("text"), "Archivo (1/4)")
 
         # Pulsar el tic global (desmarcado -> marcado) selecciona todo
         self.table.select_all_chk.toggle()
         self.assertTrue(all(t.selected for t in (t_a1, t_a2, t_a3, t_b1)))
-        self.assertTrue(self.table._folder_headers[fk_a].select_var.get())
-        self.assertTrue(self.table._folder_headers[fk_b].select_var.get())
+        self.assertTrue(self.table._visible_folders[fk_a].select_var.get())
+        self.assertTrue(self.table._visible_folders[fk_b].select_var.get())
         self.assertTrue(self.table.select_all_var.get())
 
         # Pulsar el tic global de nuevo deselecciona todo
         self.table.select_all_chk.toggle()
         self.assertFalse(any(t.selected for t in (t_a1, t_a2, t_a3, t_b1)))
-        self.assertFalse(self.table._folder_headers[fk_a].select_var.get())
-        self.assertFalse(self.table._folder_headers[fk_b].select_var.get())
+        self.assertFalse(self.table._visible_folders[fk_a].select_var.get())
+        self.assertFalse(self.table._visible_folders[fk_b].select_var.get())
         self.assertFalse(self.table.select_all_var.get())
         self.assertEqual(self.table.file_header_label.cget("text"), "Archivo (0/4)")
 
@@ -255,18 +255,48 @@ class TestSmartFileTableSelection(unittest.TestCase):
 
         self.table.set_controls_enabled(False)
         self.assertEqual(self.table.select_all_chk.cget("state"), "disabled")
-        self.assertEqual(self.table._folder_headers[fk_a].select_chk.cget("state"), "disabled")
-        self.assertEqual(self.table._rows[t1.task_id].select_chk.cget("state"), "disabled")
+        self.assertEqual(self.table._visible_folders[fk_a].select_chk.cget("state"), "disabled")
+        self.assertEqual(self.table._visible_rows[t1.task_id].select_chk.cget("state"), "disabled")
 
         self.table.set_controls_enabled(True)
         self.assertEqual(self.table.select_all_chk.cget("state"), "normal")
-        self.assertEqual(self.table._folder_headers[fk_a].select_chk.cget("state"), "normal")
-        self.assertEqual(self.table._rows[t1.task_id].select_chk.cget("state"), "normal")
+        self.assertEqual(self.table._visible_folders[fk_a].select_chk.cget("state"), "normal")
+        self.assertEqual(self.table._visible_rows[t1.task_id].select_chk.cget("state"), "normal")
 
         self.table.clear()
         self.assertFalse(self.table.select_all_var.get())
         self.assertEqual(self.table.select_all_chk.cget("state"), "disabled")
         self.assertEqual(self.table.file_header_label.cget("text"), "Archivo")
+
+    def test_large_batch_virtualized_600_rows_and_shared_profile_menu(self) -> None:
+        """Verifica que cargar 600 filas usa pool acotado, permite scroll y cambia perfil."""
+        profile_changes: list[tuple[str, MediaProfile]] = []
+        self.table.on_profile_change = lambda t, p: profile_changes.append((t.task_id, p))
+
+        tasks = [self._sample_task(f"C:/Videos/LoteGrande/archivo_{i:03d}.mp3") for i in range(600)]
+        self.table.add_tasks(tasks)
+
+        self.assertEqual(len(self.table._tasks_by_id), 600)
+        self.assertLessEqual(len(self.table._row_pool), 24)
+        self.assertEqual(self.table.file_header_label.cget("text"), "Archivo (600/600)")
+        self.assertIn(tasks[0].task_id, self.table._visible_rows)
+
+        # Desplazar al medio de la lista y verificar que las filas lejanas se muestran correctamente
+        self.table.scroll_to_index(301)
+        self.assertIn(tasks[300].task_id, self.table._visible_rows)
+        slot_300 = self.table._visible_rows[tasks[300].task_id]
+        self.assertEqual(slot_300.file_label.cget("text"), "archivo_300.mp3")
+
+        # Deseleccionar una fila desplazada sincroniza el contador global
+        slot_300.select_chk.toggle()
+        self.assertFalse(tasks[300].selected)
+        self.assertEqual(self.table.file_header_label.cget("text"), "Archivo (599/600)")
+
+        # Simular selección desde el único menú compartido
+        self.table._menu_active_task = tasks[300]
+        mono_label = self.translator.get_profile_label(MediaProfile.VIDEO_AUDIO_MONO)
+        self.table._on_shared_profile_chosen(mono_label)
+        self.assertEqual(profile_changes, [(tasks[300].task_id, MediaProfile.VIDEO_AUDIO_MONO)])
 
 
 if __name__ == "__main__":

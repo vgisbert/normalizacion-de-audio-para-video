@@ -15,10 +15,12 @@ from src.config import (
     DEFAULT_LANGUAGE,
     DEFAULT_LUFS_TARGET,
     DEFAULT_MAX_WORKERS,
+    DEFAULT_MEDIA_MODE,
     DEFAULT_NORMALIZATION_MODE,
     MAX_MAX_WORKERS,
     MIN_MAX_WORKERS,
     SUPPORTED_LANGUAGES,
+    SUPPORTED_MEDIA_MODES,
     SUPPORTED_NORMALIZATION_MODES,
 )
 
@@ -33,6 +35,7 @@ class UserSettings:
     lufs_target: float = DEFAULT_LUFS_TARGET
     channel_rms_diff_db: float = DEFAULT_CHANNEL_RMS_DIFF_DB
     max_workers: int = DEFAULT_MAX_WORKERS
+    media_mode: str = DEFAULT_MEDIA_MODE
     language: str = DEFAULT_LANGUAGE
     last_dir: str = ""
     duration_tolerance_s: float = DEFAULT_DURATION_TOLERANCE_SECONDS
@@ -92,6 +95,10 @@ def load_settings(path: Path = BASE_DIR / "config.json") -> UserSettings:
         defaults.max_workers,
     )
 
+    media_mode = str(raw.get("media_mode", defaults.media_mode)).lower()
+    if media_mode not in SUPPORTED_MEDIA_MODES:
+        media_mode = defaults.media_mode
+
     return UserSettings(
         bandpass_low_hz=low_hz,
         bandpass_high_hz=high_hz,
@@ -99,6 +106,7 @@ def load_settings(path: Path = BASE_DIR / "config.json") -> UserSettings:
         lufs_target=round(lufs_target, 1),
         channel_rms_diff_db=round(rms_diff_db, 1),
         max_workers=max_workers,
+        media_mode=media_mode,
         language=lang,
         last_dir=last_dir,
         duration_tolerance_s=tol,

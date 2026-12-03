@@ -14,6 +14,7 @@ from src.config import DEFAULT_LANGUAGE, LANGUAGE_TRACK_PATTERNS
 from src.core.models import (
     AppLanguage,
     AudioStreamInfo,
+    MediaMode,
     MediaProbeResult,
     MediaProfile,
     ProcessCancelledError,
@@ -27,6 +28,16 @@ def _parse_optional_float(value: object) -> float | None:
     try:
         parsed = float(value)  # type: ignore[arg-type]
         return parsed if math.isfinite(parsed) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_optional_int(value: object) -> int | None:
+    if value is None:
+        return None
+    try:
+        parsed = int(float(value))  # type: ignore[arg-type]
+        return parsed if parsed > 0 else None
     except (TypeError, ValueError):
         return None
 
@@ -193,8 +204,9 @@ def probe_media(
     ffmpeg_path: Path | None = None,
     target_language: AppLanguage = AppLanguage(DEFAULT_LANGUAGE),
     cancel_event: threading.Event | None = None,
+    media_mode: MediaMode = MediaMode.VIDEO,
 ) -> MediaProbeResult:
-    """Inspecciona pistas, códecs, idiomas y duraciones de un archivo de vídeo."""
+    """Inspecciona pistas, códecs, idiomas y duraciones de un archivo de vídeo o audio."""
     if cancel_event is not None and cancel_event.is_set():
         raise ProcessCancelledError("Inspección cancelada por el usuario.")
 
@@ -208,24 +220,74 @@ def probe_media(
         "json",
         str(file_path),
     ]
-    proc = subprocess.run(
+    proc = subprocess.Popen(
         cmd,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=30,
         creationflags=subprocess_creation_flags(),
     )
+    stdout_chunks: list[str] = []
+    stderr_chunks: list[str] = []
+
+    def _drain(stream_obj: object, target: list[str]) -> None:
+        if stream_obj is not None:
+            for line in stream_obj:  # type: ignore[union-attr]
+                target.append(line)
+
+    t_out = threading.Thread(target=_drain, args=(proc.stdout, stdout_chunks), daemon=True)
+    t_err = threading.Thread(target=_drain, args=(proc.stderr, stderr_chunks), daemon=True)
+    t_out.start()
+    t_err.start()
+
+    deadline = time.monotonic() + 30.0
+    try:
+        while proc.poll() is None:
+            if cancel_event is not None and cancel_event.is_set():
+                proc.terminate()
+                try:
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                t_out.join(timeout=1)
+                t_err.join(timeout=1)
+                raise ProcessCancelledError("Inspección cancelada por el usuario.")
+            if time.monotonic() > deadline:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                t_out.join(timeout=1)
+                t_err.join(timeout=1)
+                raise RuntimeError(f"Tiempo de espera agotado al inspeccionar '{file_path.name}'.")
+            time.sleep(0.05)
+
+        t_out.join(timeout=2)
+        t_err.join(timeout=2)
+    finally:
+        if proc.stdout is not None:
+            proc.stdout.close()
+        if proc.stderr is not None:
+            proc.stderr.close()
+
+    if cancel_event is not None and cancel_event.is_set():
+        raise ProcessCancelledError("Inspección cancelada por el usuario.")
+
+    stdout_text = "".join(stdout_chunks)
+    stderr_text = "".join(stderr_chunks)
     if proc.returncode != 0:
         raise RuntimeError(
-            f"ffprobe falló al inspeccionar '{file_path.name}': {proc.stderr.strip()}"
+            f"ffprobe falló al inspeccionar '{file_path.name}': {stderr_text.strip()}"
         )
 
-    payload = json.loads(proc.stdout or "{}")
+    payload = json.loads(stdout_text or "{}")
     fmt = payload.get("format") or {}
     streams = payload.get("streams") or []
     format_duration = _parse_optional_float(fmt.get("duration"))
+    format_bit_rate = _parse_optional_int(fmt.get("bit_rate"))
 
     video_codec: str | None = None
     video_duration: float | None = None
@@ -234,7 +296,9 @@ def probe_media(
     for s in streams:
         codec_type = s.get("codec_type")
         tags = s.get("tags") or {}
-        if codec_type == "video" and video_codec is None:
+        disposition = s.get("disposition") or {}
+        is_attached_pic = bool(disposition.get("attached_pic"))
+        if codec_type == "video" and not is_attached_pic and video_codec is None:
             video_codec = s.get("codec_name")
             video_duration = _parse_optional_float(s.get("duration")) or format_duration
         elif codec_type == "audio":
@@ -248,11 +312,19 @@ def probe_media(
                     language=tags.get("language"),
                     title=tags.get("title"),
                     track_name=tags.get("name"),
+                    bit_rate=_parse_optional_int(s.get("bit_rate")),
                 )
             )
 
-    if video_codec is None:
+    is_audio_only = media_mode == MediaMode.AUDIO
+    if is_audio_only:
+        video_codec = None
+        video_duration = None
+        if len(audio_streams) == 1 and audio_streams[0].bit_rate is None and format_bit_rate is not None:
+            audio_streams[0].bit_rate = format_bit_rate
+    elif video_codec is None:
         raise ValueError(f"El archivo '{file_path.name}' no contiene flujo de vídeo.")
+
     if not audio_streams:
         raise ValueError(f"El archivo '{file_path.name}' no contiene pistas de audio.")
 
@@ -290,4 +362,6 @@ def probe_media(
         detected_profile=profile,
         suggested_target_stream_index=suggested_stream,
         lr_correlation_score=lr_similarity,
+        is_audio_only=is_audio_only,
+        format_bit_rate=format_bit_rate,
     )

@@ -3,10 +3,21 @@
 from __future__ import annotations
 
 from pathlib import Path
+import sys
 
-# Rutas principales del proyecto
-BASE_DIR: Path = Path(__file__).resolve().parent.parent
-ASSETS_DIR: Path = BASE_DIR / "assets"
+# Detección de ejecución empaquetada (PyInstaller .exe) frente a código fuente
+IS_FROZEN: bool = bool(getattr(sys, "frozen", False))
+
+# Rutas principales:
+# - BASE_DIR: carpeta persistente junto a Normaliza.exe (o raíz del proyecto en desarrollo)
+# - BUNDLE_DIR: recursos empaquetados (sys._MEIPASS en PyInstaller --onefile)
+BASE_DIR: Path = (
+    Path(sys.executable).resolve().parent
+    if IS_FROZEN
+    else Path(__file__).resolve().parent.parent
+)
+BUNDLE_DIR: Path = Path(getattr(sys, "_MEIPASS", BASE_DIR)) if IS_FROZEN else BASE_DIR
+ASSETS_DIR: Path = BUNDLE_DIR / "assets"
 BIN_DIR: Path = BASE_DIR / "bin"
 BACKUPS_DIR: Path = BASE_DIR / "backups"
 LOGS_DIR: Path = BASE_DIR / "logs"
@@ -16,12 +27,35 @@ APP_USER_MODEL_ID: str = "Normaliza.AudioVideo.App.1"
 ICON_ICO_PATH: Path = ASSETS_DIR / "normaliza.ico"
 ICON_PNG_PATH: Path = ASSETS_DIR / "normaliza.png"
 
-# Formatos multimedia soportados (procesamiento exclusivo de vídeo)
+# Formatos multimedia soportados (vídeo y audio)
 SUPPORTED_VIDEO_EXTENSIONS: frozenset[str] = frozenset({".mp4", ".mkv", ".mov", ".mts"})
+SUPPORTED_AUDIO_EXTENSIONS: frozenset[str] = frozenset(
+    {
+        ".mp3",
+        ".wav",
+        ".m4a",
+        ".aac",
+        ".flac",
+        ".ogg",
+        ".opus",
+        ".wma",
+        ".aif",
+        ".aiff",
+        ".mp2",
+        ".amr",
+        ".ac3",
+        ".mka",
+    }
+)
 SUPPORTED_EXTENSIONS: frozenset[str] = SUPPORTED_VIDEO_EXTENSIONS
+
+# Modo de archivo por defecto (vídeo MP4 o audio MP3)
+DEFAULT_MEDIA_MODE: str = "video"
+SUPPORTED_MEDIA_MODES: tuple[str, ...] = ("video", "audio")
 
 # Formato único normalizado de salida
 OUTPUT_CONTAINER_EXTENSION: str = ".mp4"
+OUTPUT_AUDIO_CONTAINER_EXTENSION: str = ".mp3"
 OUTPUT_VIDEO_CODEC: str = "libx264"
 OUTPUT_AUDIO_CODEC: str = "aac"
 OUTPUT_AUDIO_PROFILE: str = "aac_low"

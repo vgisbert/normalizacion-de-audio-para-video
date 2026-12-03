@@ -29,6 +29,13 @@ class NormalizationMode(str, Enum):
     LUFS = "lufs"
 
 
+class MediaMode(str, Enum):
+    """Tipo de archivos procesados por la aplicación (vídeo a MP4 o audio a MP3)."""
+
+    VIDEO = "video"
+    AUDIO = "audio"
+
+
 class AppLanguage(str, Enum):
     """Idiomas soportados en la pestaña de Configuración."""
 
@@ -86,6 +93,7 @@ class AudioStreamInfo:
     language: str | None = None
     title: str | None = None
     track_name: str | None = None
+    bit_rate: int | None = None
 
     @property
     def display_label(self) -> str:
@@ -100,7 +108,7 @@ class AudioStreamInfo:
 
 @dataclass(slots=True)
 class MediaProbeResult:
-    """Resultado completo de inspección de un archivo de vídeo."""
+    """Resultado completo de inspección de un archivo de vídeo o audio."""
 
     source_path: Path
     file_size_bytes: int
@@ -111,6 +119,8 @@ class MediaProbeResult:
     detected_profile: MediaProfile | None = None
     suggested_target_stream_index: int | None = None
     lr_correlation_score: float | None = None
+    is_audio_only: bool = False
+    format_bit_rate: int | None = None
 
     @property
     def max_duration_seconds(self) -> float:

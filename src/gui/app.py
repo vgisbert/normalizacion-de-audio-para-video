@@ -21,15 +21,18 @@ from src.config import (
     DEFAULT_CHANNEL_RMS_DIFF_DB,
     DEFAULT_LUFS_TARGET,
     DEFAULT_MAX_WORKERS,
+    DEFAULT_MEDIA_MODE,
     DEFAULT_NORMALIZATION_MODE,
     MAX_MAX_WORKERS,
     MIN_MAX_WORKERS,
-    SUPPORTED_EXTENSIONS,
+    SUPPORTED_AUDIO_EXTENSIONS,
+    SUPPORTED_VIDEO_EXTENSIONS,
 )
 from src.core.models import (
     AppLanguage,
     DspSettings,
     FileTask,
+    MediaMode,
     MediaProfile,
     NormalizationMode,
     ProcessCancelledError,
@@ -104,13 +107,14 @@ class NormalizaApp(ctk.CTk):
             anchor="w",
         ).grid(row=0, column=0, padx=18, pady=(8, 0), sticky="w")
 
-        ctk.CTkLabel(
+        self.subtitle_label = ctk.CTkLabel(
             hdr,
-            text=self.translator.t("app.subtitle"),
+            text=self._subtitle_text(),
             font=ctk.CTkFont(size=12),
             text_color="#60A5FA",
             anchor="w",
-        ).grid(row=1, column=0, padx=18, pady=(0, 8), sticky="w")
+        )
+        self.subtitle_label.grid(row=1, column=0, padx=18, pady=(0, 8), sticky="w")
 
     def _build_tabs(self) -> None:
         self.tabview = ctk.CTkTabview(self, fg_color="#0B1220")
@@ -131,7 +135,7 @@ class NormalizaApp(ctk.CTk):
 
         self.btn_add_files = ctk.CTkButton(
             toolbar,
-            text=self.translator.t("btn.add_files"),
+            text=self._add_files_btn_text(),
             command=self._on_add_files,
             width=140,
         )
@@ -183,6 +187,7 @@ class NormalizaApp(ctk.CTk):
             on_preview=self._on_preview_task,
             on_selection_change=self._on_selection_change,
         )
+        self.file_table.set_empty_message(self._empty_table_text())
         self.file_table.grid(row=1, column=0, sticky="nsew", padx=4, pady=(0, 4))
 
     def _build_settings_tab(self, parent: ctk.CTkFrame) -> None:
@@ -348,9 +353,57 @@ class NormalizaApp(ctk.CTk):
             anchor="w",
         ).pack(anchor="w", padx=14, pady=(2, 8))
 
-        # Columna derecha — 1) Rendimiento, paralelismo y aceleración por GPU
+        # Columna derecha — 1) Tipo de archivos (Vídeo MP4 / Audio MP3)
+        media_card = ctk.CTkFrame(col_right, fg_color="#0F172A", corner_radius=10)
+        media_card.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        media_card.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            media_card,
+            text=self.translator.t("settings.media_mode_title"),
+            font=ctk.CTkFont(size=13, weight="bold"),
+        ).grid(row=0, column=0, columnspan=2, sticky="w", padx=14, pady=(8, 2))
+
+        ctk.CTkLabel(
+            media_card,
+            text=self.translator.t("settings.media_mode_help"),
+            font=ctk.CTkFont(size=11),
+            text_color="#94A3B8",
+            wraplength=420,
+            justify="left",
+            anchor="w",
+        ).grid(row=1, column=0, columnspan=2, sticky="w", padx=14, pady=(0, 6))
+
+        self._media_label_to_mode = {
+            self.translator.t("settings.media_mode_video"): MediaMode.VIDEO.value,
+            self.translator.t("settings.media_mode_audio"): MediaMode.AUDIO.value,
+        }
+        self._media_mode_to_label = {v: k for k, v in self._media_label_to_mode.items()}
+        initial_media_label = self._media_mode_to_label.get(
+            self.settings.media_mode,
+            self.translator.t("settings.media_mode_video"),
+        )
+        self.media_mode_var = ctk.StringVar(value=initial_media_label)
+
+        ctk.CTkLabel(
+            media_card,
+            text=self.translator.t("settings.media_mode_label"),
+            font=ctk.CTkFont(size=12),
+        ).grid(row=2, column=0, padx=(14, 8), pady=(0, 8), sticky="w")
+
+        self.media_mode_menu = ctk.CTkOptionMenu(
+            media_card,
+            values=list(self._media_label_to_mode.keys()),
+            variable=self.media_mode_var,
+            width=260,
+            height=25,
+            command=self._on_media_mode_selected,
+        )
+        self.media_mode_menu.grid(row=2, column=1, padx=(0, 14), pady=(0, 8), sticky="w")
+
+        # Columna derecha — 2) Rendimiento, paralelismo y aceleración por GPU
         perf_card = ctk.CTkFrame(col_right, fg_color="#0F172A", corner_radius=10)
-        perf_card.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        perf_card.grid(row=1, column=0, sticky="ew", pady=(0, 8))
         perf_card.grid_columnconfigure(2, weight=1)
 
         ctk.CTkLabel(
@@ -395,9 +448,9 @@ class NormalizaApp(ctk.CTk):
         )
         self.hw_accel_info_lbl.grid(row=3, column=0, columnspan=3, sticky="w", padx=14, pady=(0, 8))
 
-        # Columna derecha — 2) Entorno, FFmpeg y Backups
+        # Columna derecha — 3) Entorno, FFmpeg y Backups
         tools_card = ctk.CTkFrame(col_right, fg_color="#0F172A", corner_radius=10)
-        tools_card.grid(row=1, column=0, sticky="nsew")
+        tools_card.grid(row=2, column=0, sticky="nsew")
 
         ctk.CTkLabel(
             tools_card,
@@ -487,7 +540,7 @@ class NormalizaApp(ctk.CTk):
 
         self.activity_label = ctk.CTkLabel(
             left_box,
-            text=self.translator.t("status.ready"),
+            text=self._ready_status_text(),
             font=ctk.CTkFont(size=12),
             text_color="#E2E8F0",
             anchor="w",
@@ -669,7 +722,7 @@ class NormalizaApp(ctk.CTk):
                 hw_color = "#CBD5E1"
             self.hw_accel_info_lbl.configure(text=hw_txt, text_color=hw_color)
 
-        msg = self.translator.t("status.cancelled") if was_cancelled else self.translator.t("status.ready")
+        msg = self.translator.t("status.cancelled") if was_cancelled else self._ready_status_text()
         self._end_activity(msg, 0.0)
 
     def _on_ffmpeg_missing(self, was_cancelled: bool) -> None:
@@ -684,7 +737,7 @@ class NormalizaApp(ctk.CTk):
             text_color="#F59E0B",
         )
         self.btn_ffmpeg_action.configure(text=self.translator.t("btn.download_ffmpeg"))
-        self._end_activity(self.translator.t("status.ready"), 0.0)
+        self._end_activity(self._ready_status_text(), 0.0)
         if not was_cancelled:
             if messagebox.askyesno(
                 APP_NAME,
@@ -760,10 +813,18 @@ class NormalizaApp(ctk.CTk):
         if self._busy:
             return
         initial_dir = self.settings.last_dir or str(BASE_DIR)
+        if self._is_audio_mode():
+            audio_glob = " ".join(f"*{ext}" for ext in sorted(SUPPORTED_AUDIO_EXTENSIONS))
+            title = "Seleccionar archivos de audio"
+            filetypes = [("Audios compatibles", audio_glob), ("Todos", "*.*")]
+        else:
+            video_glob = " ".join(f"*{ext}" for ext in sorted(SUPPORTED_VIDEO_EXTENSIONS))
+            title = "Seleccionar archivos de vídeo"
+            filetypes = [("Vídeos compatibles", video_glob), ("Todos", "*.*")]
         paths = filedialog.askopenfilenames(
-            title="Seleccionar archivos de vídeo",
+            title=title,
             initialdir=initial_dir,
-            filetypes=[("Vídeos compatibles", "*.mp4 *.mkv *.mov *.mts"), ("Todos", "*.*")],
+            filetypes=filetypes,
         )
         if paths:
             selected = [Path(p) for p in paths]
@@ -775,14 +836,19 @@ class NormalizaApp(ctk.CTk):
         if self._busy:
             return
         initial_dir = self.settings.last_dir or str(BASE_DIR)
-        folder = filedialog.askdirectory(title="Seleccionar carpeta con vídeos", initialdir=initial_dir)
+        is_audio = self._is_audio_mode()
+        title = "Seleccionar carpeta con audios" if is_audio else "Seleccionar carpeta con vídeos"
+        folder = filedialog.askdirectory(title=title, initialdir=initial_dir)
         if not folder:
             return
         folder_path = Path(folder)
         self.settings.last_dir = str(folder_path)
         save_settings(self.settings)
 
-        found, skipped_n, skipped_orig = scan_video_folder(folder_path)
+        found, skipped_n, skipped_orig = scan_video_folder(
+            folder_path,
+            extensions=self._active_extensions(),
+        )
         if not found:
             details: list[str] = []
             if skipped_n:
@@ -790,9 +856,10 @@ class NormalizaApp(ctk.CTk):
             if skipped_orig:
                 details.append(f"{skipped_orig} carpeta(s) Original excluida(s)")
             extra = f"\nOmitidos: {', '.join(details)}." if details else ""
+            noun = "audios" if is_audio else "vídeos"
             messagebox.showinfo(
                 APP_NAME,
-                f"No se encontraron vídeos pendientes en esa carpeta ni sus subcarpetas.{extra}",
+                f"No se encontraron {noun} pendientes en esa carpeta ni sus subcarpetas.{extra}",
             )
             return
         self._enqueue_probe_paths(found, pre_skipped_n=skipped_n, pre_skipped_orig=skipped_orig)
@@ -807,11 +874,13 @@ class NormalizaApp(ctk.CTk):
             messagebox.showwarning(APP_NAME, "FFmpeg/FFprobe no están disponibles todavía.")
             return
 
+        active_mode = self._current_media_mode()
+        active_exts = self._active_extensions()
         existing = {t.source_path.resolve() for t in self.tasks}
         new_paths: list[Path] = []
         skipped_n = pre_skipped_n
         for p in paths:
-            if p.suffix.lower() not in SUPPORTED_EXTENSIONS:
+            if p.suffix.lower() not in active_exts:
                 continue
             if is_already_normalized(p):
                 skipped_n += 1
@@ -841,12 +910,15 @@ class NormalizaApp(ctk.CTk):
             for idx, path in enumerate(new_paths, start=1):
                 if cancel_ev.is_set():
                     break
-                self.after(
-                    0,
-                    lambda i=idx, n=path.name: self._update_activity(
-                        self.translator.t("status.scanning_files", current=i, total=total, name=n),
-                        (i - 1) / max(1, total),
-                    ),
+                self._safe_after(
+                    lambda i=idx, n=path.name, ev=cancel_ev: (
+                        self._update_activity(
+                            self.translator.t("status.scanning_files", current=i, total=total, name=n),
+                            (i - 1) / max(1, total),
+                        )
+                        if not ev.is_set()
+                        else None
+                    )
                 )
                 try:
                     probe = probe_media(
@@ -855,6 +927,7 @@ class NormalizaApp(ctk.CTk):
                         ffmpeg_path=self.ffmpeg_path,
                         target_language=AppLanguage.ES,
                         cancel_event=cancel_ev,
+                        media_mode=active_mode,
                     )
                     profile = probe.detected_profile or MediaProfile.VIDEO_STEREO_BILINGUAL_LR
                     is_multi = profile == MediaProfile.VIDEO_MULTITRACK
@@ -880,6 +953,7 @@ class NormalizaApp(ctk.CTk):
                     cancel_ev.is_set(),
                     skipped_n=skipped_n,
                     skipped_orig=pre_skipped_orig,
+                    media_mode=active_mode,
                 )
             )
 
@@ -892,25 +966,39 @@ class NormalizaApp(ctk.CTk):
         was_cancelled: bool,
         skipped_n: int = 0,
         skipped_orig: int = 0,
+        media_mode: MediaMode = MediaMode.VIDEO,
     ) -> None:
-        for task in added:
-            self.tasks.append(task)
-            self.file_table.add_task(task)
+        final_msg = self.translator.t("status.cancelled")
+        final_progress = 0.0
+        ui_error: str | None = None
 
-        if was_cancelled:
-            msg = self.translator.t("status.cancelled")
-        else:
-            msg = f"Cargados {len(added)} vídeos correctamente."
-            notes: list[str] = []
-            if skipped_n:
-                notes.append(f"{skipped_n} *_N omitido(s)")
-            if skipped_orig:
-                notes.append(f"{skipped_orig} carpeta(s) Original excluida(s)")
-            if notes:
-                msg += f" ({', '.join(notes)})"
-        self._end_activity(msg, 1.0 if not was_cancelled and added else 0.0)
+        try:
+            if not was_cancelled:
+                self.tasks.extend(added)
+                self.file_table.add_tasks(added)
+                noun = "audios" if media_mode == MediaMode.AUDIO else "vídeos"
+                final_msg = f"Cargados {len(added)} {noun} correctamente."
+                notes: list[str] = []
+                if skipped_n:
+                    notes.append(f"{skipped_n} *_N omitido(s)")
+                if skipped_orig:
+                    notes.append(f"{skipped_orig} carpeta(s) Original excluida(s)")
+                if notes:
+                    final_msg += f" ({', '.join(notes)})"
+                final_progress = 1.0 if added else 0.0
+        except Exception as exc:
+            logger.exception("Error al actualizar la tabla tras la inspección.")
+            ui_error = str(exc)
+            final_msg = f"Error al mostrar archivos: {ui_error}"
+            final_progress = 0.0
+        finally:
+            self._end_activity(final_msg, final_progress)
 
-        if errors:
+        if ui_error:
+            messagebox.showerror(APP_NAME, f"No se pudieron mostrar todos los archivos en la tabla:\n\n{ui_error}")
+            return
+
+        if errors and not was_cancelled:
             messagebox.showwarning(APP_NAME, "Algunos archivos no se pudieron cargar:\n\n" + "\n".join(errors[:6]))
 
         # Solicitar confirmación inmediata de pistas multipista recién detectadas
@@ -977,7 +1065,7 @@ class NormalizaApp(ctk.CTk):
         self.tasks.clear()
         self.file_table.clear()
         self.global_progress.set(0.0)
-        self.activity_label.configure(text=self.translator.t("status.ready"))
+        self.activity_label.configure(text=self._ready_status_text())
 
     def _on_open_folder(self) -> None:
         if self.tasks:
@@ -993,12 +1081,14 @@ class NormalizaApp(ctk.CTk):
         if self._busy or self.pipeline is None:
             return
         if not self.tasks:
-            messagebox.showinfo(APP_NAME, "Añade al menos un vídeo a la tabla antes de iniciar.")
+            noun = "audio" if self._is_audio_mode() else "vídeo"
+            messagebox.showinfo(APP_NAME, f"Añade al menos un {noun} a la tabla antes de iniciar.")
             return
 
         selected_tasks = [t for t in self.tasks if t.selected]
         if not selected_tasks:
-            messagebox.showinfo(APP_NAME, "Selecciona al menos un vídeo antes de iniciar.")
+            noun = "audio" if self._is_audio_mode() else "vídeo"
+            messagebox.showinfo(APP_NAME, f"Selecciona al menos un {noun} antes de iniciar.")
             return
 
         pending_confirm = [
@@ -1011,14 +1101,14 @@ class NormalizaApp(ctk.CTk):
         if pending_confirm:
             messagebox.showwarning(
                 APP_NAME,
-                f"Hay {len(pending_confirm)} vídeo(s) multipista seleccionados pendientes de confirmar pista.",
+                f"Hay {len(pending_confirm)} archivo(s) multipista seleccionados pendientes de confirmar pista.",
             )
             self._on_select_track(pending_confirm[0])
             return
 
         queue = [t for t in selected_tasks if t.status != TaskStatus.COMPLETED]
         if not queue:
-            messagebox.showinfo(APP_NAME, "Todos los vídeos seleccionados ya están completados.")
+            messagebox.showinfo(APP_NAME, "Todos los archivos seleccionados ya están completados.")
             return
 
         cancel_ev = threading.Event()
@@ -1085,8 +1175,51 @@ class NormalizaApp(ctk.CTk):
     # Configuración y backups
     # ------------------------------------------------------------------
 
+    def _current_media_mode(self) -> MediaMode:
+        try:
+            return MediaMode(self.settings.media_mode)
+        except ValueError:
+            return MediaMode.VIDEO
+
+    def _is_audio_mode(self) -> bool:
+        return self._current_media_mode() == MediaMode.AUDIO
+
+    def _active_extensions(self) -> frozenset[str]:
+        return SUPPORTED_AUDIO_EXTENSIONS if self._is_audio_mode() else SUPPORTED_VIDEO_EXTENSIONS
+
+    def _subtitle_text(self) -> str:
+        key = "app.subtitle_audio" if self._is_audio_mode() else "app.subtitle"
+        return self.translator.t(key)
+
+    def _add_files_btn_text(self) -> str:
+        key = "btn.add_files_audio" if self._is_audio_mode() else "btn.add_files"
+        return self.translator.t(key)
+
+    def _empty_table_text(self) -> str:
+        key = "label.empty_table_audio" if self._is_audio_mode() else "label.empty_table"
+        return self.translator.t(key)
+
+    def _ready_status_text(self) -> str:
+        key = "status.ready_audio" if self._is_audio_mode() else "status.ready"
+        return self.translator.t(key)
+
+    def _on_media_mode_selected(self, chosen: str) -> None:
+        selected_media_mode = self._media_label_to_mode.get(chosen, DEFAULT_MEDIA_MODE)
+        self.settings.media_mode = selected_media_mode
+        save_settings(self.settings)
+        self._apply_media_mode_ui()
+
+    def _apply_media_mode_ui(self) -> None:
+        self.subtitle_label.configure(text=self._subtitle_text())
+        self.btn_add_files.configure(text=self._add_files_btn_text())
+        self.file_table.set_empty_message(self._empty_table_text())
+        self.channel_badge.configure(text=self._target_badge_text())
+        if not self._busy and not self.tasks:
+            self.activity_label.configure(text=self._ready_status_text())
+
     def _target_badge_text(self) -> str:
-        base = f"Objetivo: {self.translator.get_channel_r_label()}"
+        mode_tag = "Audio → MP3" if self._is_audio_mode() else "Vídeo → MP4"
+        base = f"{mode_tag} · {self.translator.get_channel_r_label()}"
         diff_txt = f"ΔL {self.settings.channel_rms_diff_db:.1f} dB"
         par_txt = f"×{self.settings.max_workers}"
         if self.settings.normalization_mode == NormalizationMode.LUFS.value:
@@ -1172,12 +1305,18 @@ class NormalizaApp(ctk.CTk):
             )
             return
 
+        selected_media_mode = self._media_label_to_mode.get(
+            self.media_mode_var.get(),
+            DEFAULT_MEDIA_MODE,
+        )
+
         self.settings.bandpass_low_hz = low_hz
         self.settings.bandpass_high_hz = high_hz
         self.settings.normalization_mode = selected_mode
         self.settings.lufs_target = round(lufs_target, 1)
         self.settings.channel_rms_diff_db = round(rms_diff_db, 1)
         self.settings.max_workers = max_workers
+        self.settings.media_mode = selected_media_mode
         save_settings(self.settings)
 
         for t in self.tasks:
@@ -1186,16 +1325,21 @@ class NormalizaApp(ctk.CTk):
                 t.gain_plan = None
                 self.file_table.update_task(t)
 
-        self.channel_badge.configure(text=self._target_badge_text())
+        self._apply_media_mode_ui()
         mode_desc = (
             f"Loudness EBU R128 ({self.settings.lufs_target:.1f} LUFS)"
             if selected_mode == NormalizationMode.LUFS.value
             else "Clásico (Pico -1 dB)"
         )
+        media_desc = self._media_mode_to_label.get(
+            selected_media_mode,
+            self.translator.t("settings.media_mode_video"),
+        )
         messagebox.showinfo(
             APP_NAME,
             (
                 "Ajustes guardados:\n"
+                f"• Tipo de archivos: {media_desc}\n"
                 f"• Pasa banda: {low_hz} Hz – {high_hz} Hz\n"
                 f"• Normalización: {mode_desc}\n"
                 f"• Diferencial L respecto a R: {self.settings.channel_rms_diff_db:.1f} dB RMS\n"
@@ -1210,6 +1354,7 @@ class NormalizaApp(ctk.CTk):
         self.lufs_target_var.set(f"{DEFAULT_LUFS_TARGET:.1f}")
         self.rms_diff_var.set(f"{DEFAULT_CHANNEL_RMS_DIFF_DB:.1f}")
         self.max_workers_var.set(str(DEFAULT_MAX_WORKERS))
+        self.media_mode_var.set(self._media_mode_to_label[DEFAULT_MEDIA_MODE])
         self._sync_lufs_entry_state()
         self._on_save_settings()
 

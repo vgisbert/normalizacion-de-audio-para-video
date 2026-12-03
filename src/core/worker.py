@@ -11,6 +11,7 @@ from typing import Callable
 
 from src.config import (
     DEFAULT_MAX_WORKERS,
+    OUTPUT_AUDIO_CONTAINER_EXTENSION,
     OUTPUT_CONTAINER_EXTENSION,
     PROCESSED_SUFFIX,
 )
@@ -227,11 +228,16 @@ class ProcessingWorker:
                 task.progress = 0.40
                 _report_progress(idx, task, "pass2", 0.40)
 
+                target_ext = (
+                    OUTPUT_AUDIO_CONTAINER_EXTENSION
+                    if task.probe.is_audio_only
+                    else OUTPUT_CONTAINER_EXTENSION
+                )
                 with fs_lock:
                     output_path = _reserve_unique_output_path(
                         task.source_path,
                         reserved_outputs,
-                        OUTPUT_CONTAINER_EXTENSION,
+                        target_ext,
                     )
 
                 last_emit_p2 = [0.0]
