@@ -45,7 +45,7 @@ Aplicación de escritorio gráfica para **Windows 10** enfocada en la **normaliz
 
 ![Pestaña Configuración de Normaliza](Capturas/Configuración.png)
 
-*Vista completa en una sola pantalla: filtro pasa banda, modo Loudness EBU R128 (`LUFS`) / Clásico, diferencial L/R, idioma por fases, procesos en paralelo (`4` por defecto), detección automática de aceleración GPU (`NVIDIA NVENC`), estado de FFmpeg y barra inferior de guardado/restauración.*
+*Vista completa en una sola pantalla (3 + 3 tarjetas): filtro pasa banda, modo Loudness EBU R128 (`LUFS`) / Clásico, diferencial L/R, idioma por fases, selector **Tipo de archivos (Vídeo → MP4 / Audio → MP3)**, procesos en paralelo (`4` por defecto), detección automática de aceleración GPU (`NVIDIA NVENC`), estado de FFmpeg y barra inferior de guardado/restauración.*
 
 ## Estructura del proyecto
 
