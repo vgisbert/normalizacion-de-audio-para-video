@@ -5,13 +5,20 @@ from __future__ import annotations
 from pathlib import Path
 import unittest
 
+import customtkinter as ctk
+
 from src.core.models import (
     AudioStreamInfo,
     FileTask,
     MediaProbeResult,
     MediaProfile,
 )
-from src.gui.file_table import format_folder_header_text, format_track_button_text
+from src.gui.file_table import (
+    SmartFileTable,
+    _folder_key,
+    format_folder_header_text,
+    format_track_button_text,
+)
 from src.i18n.translator import Translator
 
 
@@ -19,12 +26,15 @@ def _make_task(
     streams: list[AudioStreamInfo],
     profile: MediaProfile,
     *,
+    source_path: Path | None = None,
     confirmed: bool = True,
     selected_idx: int | None = None,
     suggested_idx: int | None = None,
+    selected: bool = True,
 ) -> FileTask:
+    path = source_path or Path("video_prueba.mp4")
     probe = MediaProbeResult(
-        source_path=Path("video_prueba.mp4"),
+        source_path=path,
         file_size_bytes=1024 * 1024,
         container_format="mp4",
         video_codec="h264",
@@ -37,6 +47,7 @@ def _make_task(
         source_path=probe.source_path,
         probe=probe,
         profile=profile,
+        selected=selected,
         confirmed=confirmed,
         selected_target_stream_index=selected_idx,
     )
@@ -124,6 +135,138 @@ class TestFileTableLabels(unittest.TestCase):
         )
         root = Path("C:/")
         self.assertEqual(format_folder_header_text(root), f"📁 {root}")
+
+
+class TestSmartFileTableSelection(unittest.TestCase):
+    """Valida la selección por archivo, por carpeta y global sin botón de borrado."""
+
+    root: ctk.CTk
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.root = ctk.CTk()
+        cls.root.withdraw()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.root.destroy()
+
+    def setUp(self) -> None:
+        self.translator = Translator()
+        self.selection_events: list[tuple[str, bool]] = []
+        self.table = SmartFileTable(
+            self.root,
+            translator=self.translator,
+            on_profile_change=lambda _t, _p: None,
+            on_invert_change=lambda _t, _v: None,
+            on_select_track=lambda _t: None,
+            on_preview=lambda _t: None,
+            on_selection_change=lambda t, sel: self.selection_events.append((t.task_id, sel)),
+        )
+        self.table.pack(fill="both", expand=True)
+
+    def tearDown(self) -> None:
+        self.table.destroy()
+
+    def _sample_task(self, path: str, *, selected: bool = True) -> FileTask:
+        return _make_task(
+            [AudioStreamInfo(1, 2, "aac", 48000)],
+            MediaProfile.VIDEO_STEREO_BILINGUAL_LR,
+            source_path=Path(path),
+            selected=selected,
+        )
+
+    def test_rows_have_selection_checkbox_and_no_remove_button(self) -> None:
+        t1 = self._sample_task("C:/Videos/CarpetaA/v1.mp4")
+        self.table.add_task(t1)
+        row = self.table._rows[t1.task_id]
+        self.assertFalse(hasattr(row, "remove_btn"))
+        self.assertTrue(row.select_var.get())
+        self.assertTrue(self.table.select_all_var.get())
+        self.assertEqual(self.table.file_header_label.cget("text"), "Archivo (1/1)")
+
+    def test_file_folder_and_select_all_checkbox_synchronization(self) -> None:
+        t_a1 = self._sample_task("C:/Videos/CarpetaA/a1.mp4")
+        t_a2 = self._sample_task("C:/Videos/CarpetaA/a2.mp4")
+        t_b1 = self._sample_task("C:/Videos/CarpetaB/b1.mp4")
+        t_a3 = self._sample_task("C:/Videos/CarpetaA/a3.mp4")
+
+        for t in (t_a1, t_a2, t_b1, t_a3):
+            self.table.add_task(t)
+
+        fk_a = _folder_key(Path("C:/Videos/CarpetaA"))
+        fk_b = _folder_key(Path("C:/Videos/CarpetaB"))
+        self.assertEqual(len(self.table._folder_headers), 2)
+        self.assertTrue(self.table.select_all_var.get())
+        self.assertTrue(self.table._folder_headers[fk_a].select_var.get())
+        self.assertTrue(self.table._folder_headers[fk_b].select_var.get())
+        self.assertEqual(self.table.file_header_label.cget("text"), "Archivo (4/4)")
+
+        # Deseleccionar un archivo de CarpetaA desmarca CarpetaA y Seleccionar todo
+        self.table._rows[t_a1.task_id].select_chk.toggle()
+        self.assertFalse(t_a1.selected)
+        self.assertTrue(t_a2.selected)
+        self.assertTrue(t_a3.selected)
+        self.assertTrue(t_b1.selected)
+        self.assertFalse(self.table._folder_headers[fk_a].select_var.get())
+        self.assertTrue(self.table._folder_headers[fk_b].select_var.get())
+        self.assertFalse(self.table.select_all_var.get())
+        self.assertEqual(self.table.file_header_label.cget("text"), "Archivo (3/4)")
+
+        # Pulsar el tic de CarpetaA (parcial -> marcado) selecciona toda CarpetaA y restaura Seleccionar todo
+        self.table._folder_headers[fk_a].select_chk.toggle()
+        self.assertTrue(all(t.selected for t in (t_a1, t_a2, t_a3, t_b1)))
+        self.assertTrue(self.table._folder_headers[fk_a].select_var.get())
+        self.assertTrue(self.table.select_all_var.get())
+        self.assertEqual(self.table.file_header_label.cget("text"), "Archivo (4/4)")
+
+        # Pulsar el tic de CarpetaA de nuevo deselecciona toda CarpetaA sin tocar CarpetaB
+        self.table._folder_headers[fk_a].select_chk.toggle()
+        self.assertFalse(t_a1.selected)
+        self.assertFalse(t_a2.selected)
+        self.assertFalse(t_a3.selected)
+        self.assertTrue(t_b1.selected)
+        self.assertFalse(self.table._folder_headers[fk_a].select_var.get())
+        self.assertTrue(self.table._folder_headers[fk_b].select_var.get())
+        self.assertFalse(self.table.select_all_var.get())
+        self.assertEqual(self.table.file_header_label.cget("text"), "Archivo (1/4)")
+
+        # Pulsar el tic global (desmarcado -> marcado) selecciona todo
+        self.table.select_all_chk.toggle()
+        self.assertTrue(all(t.selected for t in (t_a1, t_a2, t_a3, t_b1)))
+        self.assertTrue(self.table._folder_headers[fk_a].select_var.get())
+        self.assertTrue(self.table._folder_headers[fk_b].select_var.get())
+        self.assertTrue(self.table.select_all_var.get())
+
+        # Pulsar el tic global de nuevo deselecciona todo
+        self.table.select_all_chk.toggle()
+        self.assertFalse(any(t.selected for t in (t_a1, t_a2, t_a3, t_b1)))
+        self.assertFalse(self.table._folder_headers[fk_a].select_var.get())
+        self.assertFalse(self.table._folder_headers[fk_b].select_var.get())
+        self.assertFalse(self.table.select_all_var.get())
+        self.assertEqual(self.table.file_header_label.cget("text"), "Archivo (0/4)")
+
+    def test_controls_enabled_and_clear_reset_select_all(self) -> None:
+        self.assertEqual(self.table.select_all_chk.cget("state"), "disabled")
+        t1 = self._sample_task("C:/Videos/CarpetaA/v1.mp4")
+        self.table.add_task(t1)
+        fk_a = _folder_key(Path("C:/Videos/CarpetaA"))
+        self.assertEqual(self.table.select_all_chk.cget("state"), "normal")
+
+        self.table.set_controls_enabled(False)
+        self.assertEqual(self.table.select_all_chk.cget("state"), "disabled")
+        self.assertEqual(self.table._folder_headers[fk_a].select_chk.cget("state"), "disabled")
+        self.assertEqual(self.table._rows[t1.task_id].select_chk.cget("state"), "disabled")
+
+        self.table.set_controls_enabled(True)
+        self.assertEqual(self.table.select_all_chk.cget("state"), "normal")
+        self.assertEqual(self.table._folder_headers[fk_a].select_chk.cget("state"), "normal")
+        self.assertEqual(self.table._rows[t1.task_id].select_chk.cget("state"), "normal")
+
+        self.table.clear()
+        self.assertFalse(self.table.select_all_var.get())
+        self.assertEqual(self.table.select_all_chk.cget("state"), "disabled")
+        self.assertEqual(self.table.file_header_label.cget("text"), "Archivo")
 
 
 if __name__ == "__main__":

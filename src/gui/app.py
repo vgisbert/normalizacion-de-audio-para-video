@@ -181,7 +181,7 @@ class NormalizaApp(ctk.CTk):
             on_equal_lr_change=self._on_equal_lr_change,
             on_select_track=self._on_select_track,
             on_preview=self._on_preview_task,
-            on_remove=self._on_remove_task,
+            on_selection_change=self._on_selection_change,
         )
         self.file_table.grid(row=1, column=0, sticky="nsew", padx=4, pady=(0, 4))
 
@@ -968,11 +968,8 @@ class NormalizaApp(ctk.CTk):
             translator=self.translator,
         )
 
-    def _on_remove_task(self, task: FileTask) -> None:
-        if self._busy:
-            return
-        self.tasks = [t for t in self.tasks if t.task_id != task.task_id]
-        self.file_table.remove_task(task.task_id)
+    def _on_selection_change(self, task: FileTask, selected: bool) -> None:
+        task.selected = selected
 
     def _on_clear_list(self) -> None:
         if self._busy:
@@ -984,7 +981,7 @@ class NormalizaApp(ctk.CTk):
 
     def _on_open_folder(self) -> None:
         if self.tasks:
-            first = self.tasks[0]
+            first = next((t for t in self.tasks if t.selected), self.tasks[0])
             target = first.output_path.parent if first.output_path else first.source_path.parent
         else:
             target = BASE_DIR
@@ -999,20 +996,29 @@ class NormalizaApp(ctk.CTk):
             messagebox.showinfo(APP_NAME, "Añade al menos un vídeo a la tabla antes de iniciar.")
             return
 
+        selected_tasks = [t for t in self.tasks if t.selected]
+        if not selected_tasks:
+            messagebox.showinfo(APP_NAME, "Selecciona al menos un vídeo antes de iniciar.")
+            return
+
         pending_confirm = [
-            t for t in self.tasks if t.profile == MediaProfile.VIDEO_MULTITRACK and not t.confirmed
+            t
+            for t in selected_tasks
+            if t.status != TaskStatus.COMPLETED
+            and t.profile == MediaProfile.VIDEO_MULTITRACK
+            and not t.confirmed
         ]
         if pending_confirm:
             messagebox.showwarning(
                 APP_NAME,
-                f"Hay {len(pending_confirm)} vídeo(s) multipista pendientes de confirmar pista.",
+                f"Hay {len(pending_confirm)} vídeo(s) multipista seleccionados pendientes de confirmar pista.",
             )
             self._on_select_track(pending_confirm[0])
             return
 
-        queue = [t for t in self.tasks if t.status != TaskStatus.COMPLETED]
+        queue = [t for t in selected_tasks if t.status != TaskStatus.COMPLETED]
         if not queue:
-            messagebox.showinfo(APP_NAME, "Todos los vídeos de la lista ya están completados.")
+            messagebox.showinfo(APP_NAME, "Todos los vídeos seleccionados ya están completados.")
             return
 
         cancel_ev = threading.Event()

@@ -24,7 +24,7 @@ Normaliza.bat / crear_acceso_directo.bat (Normaliza.lnk) -> Normaliza.py
   │     └── translator.py       # Idioma activo (es/en/fr/de/it): UI, ayudas, canal R y multipista
   ├── src/gui/
   │     ├── app.py              # Ventana principal CustomTkinter (Procesado y Configuración en 2 columnas sin scroll)
-  │     ├── file_table.py       # Tabla Inteligente (cabeceras de salto de carpeta, pistas, Inv. L/R e Igual L y R)
+  │     ├── file_table.py       # Tabla Inteligente (selección global/carpeta/archivo, cabeceras, pistas, Inv. L/R e Igual L y R)
   │     └── dialogs.py          # Confirmación de pista multipista y preescucha de 10 s (+20 s)
   └── src/utils/
         ├── logging_config.py   # Rotación de logs en logs/normaliza.log
@@ -149,10 +149,10 @@ Toda operación susceptible de demorarse (descarga/actualización de `ffmpeg.exe
 
 - **Otras mejoras UX y verificación (`customtkinter` + pruebas unitarias)**:
   - **Configuración en dos columnas sin scroll (`_build_settings_tab`)**: distribución simétrica `50 % / 50 %` (`uniform="settings_cols"`, sin `CTkScrollableFrame`) separando parámetros DSP/idioma (columna izquierda) y rendimiento GPU/entorno FFmpeg (columna derecha), con barra inferior fija para **Guardar ajustes** y **Restaurar valores por defecto**.
-  - Cabeceras informativas de salto de carpeta (`format_folder_header_text` + `_relayout_rows` al añadir, eliminar o limpiar filas).
+  - **Selección jerárquica sincronizada en 3 niveles y cabeceras agrupadas por carpeta (`FileTask.selected` + `SmartFileTable`)**: se reemplaza el botón individual de borrado (`✕`) por casillas de selección alineadas verticalmente en la cabecera global (`Archivo (seleccionados/total)`), en cada cabecera de carpeta (`_FolderHeaderWidgets` + `format_folder_header_text`, agrupando automáticamente bajo una única cabecera los vídeos de un mismo directorio) y en cada fila (`_TaskRowWidgets`, con atenuación visual cuando `selected=False`). `NormalizaApp._on_start_processing()` filtra la validación multipista y la cola de procesado únicamente a las tareas seleccionadas (`t.selected == True`).
   - Columna **Pista / L↔R** con `format_track_button_text()` (manejo explícito `is not None` para soportar `stream_index == 0`): muestra `✓ Estéreo`, `✓ Mono` o `✓ Única` en vídeos de una sola pista y el nombre/índice real en multipista, junto a las casillas `Inv. L/R` e `Igual L y R`.
   - Perfil editable en la Tabla Inteligente y diálogo de preescucha rápida de 10 s (**ANTES · Escuchar ORIGINAL**, **DESPUÉS · Escuchar PROCESADO**, `Detener audio` y desplazamiento `+20 s`).
-  - Batería de **33 pruebas unitarias** en `tests/` (`test_dsp_calc.py`, `test_naming.py`, `test_probe.py`, `test_file_table_labels.py`, `test_acceleration.py`, `test_startup_and_backup.py`).
+  - Batería de **36 pruebas unitarias** en `tests/` (`test_dsp_calc.py`, `test_naming.py`, `test_probe.py`, `test_file_table_labels.py`, `test_acceleration.py`, `test_startup_and_backup.py`).
 
 ### Vistas actuales de referencia
 

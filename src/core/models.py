@@ -154,6 +154,7 @@ class FileTask:
     task_id: str = field(default_factory=lambda: uuid.uuid4().hex[:10])
     status: TaskStatus = TaskStatus.PENDING
     progress: float = 0.0
+    selected: bool = True
     invert_lr: bool = False
     equal_lr: bool = False
     confirmed: bool = True

@@ -21,6 +21,11 @@ _STATUS_COLORS: dict[TaskStatus, str] = {
     TaskStatus.ERROR: "#EF4444",
 }
 
+_ROW_BG_SELECTED = "#111C33"
+_ROW_BG_UNSELECTED = "#0D1424"
+_FILE_TEXT_SELECTED = "#F8FAFC"
+_FILE_TEXT_UNSELECTED = "#64748B"
+
 
 def _format_size(num_bytes: int) -> str:
     mb = num_bytes / (1024 * 1024)
@@ -76,13 +81,41 @@ def format_folder_header_text(folder: Path) -> str:
     return f"📁 {folder}"
 
 
+def _folder_key(folder: Path) -> str:
+    return os.path.normcase(str(folder))
+
+
+class _FolderHeaderWidgets:
+    """Referencias a una cabecera de carpeta y su casilla de selección grupal."""
+
+    def __init__(
+        self,
+        folder: Path,
+        folder_key: str,
+        frame: ctk.CTkFrame,
+        select_var: ctk.BooleanVar,
+        select_chk: ctk.CTkCheckBox,
+        label: ctk.CTkLabel,
+    ) -> None:
+        self.folder = folder
+        self.folder_key = folder_key
+        self.frame = frame
+        self.select_var = select_var
+        self.select_chk = select_chk
+        self.label = label
+
+
 class _TaskRowWidgets:
     """Referencias a los widgets de una fila para actualizaciones rápidas sin parpadeo."""
 
     def __init__(
         self,
+        task: FileTask,
         folder: Path,
+        folder_key: str,
         frame: ctk.CTkFrame,
+        select_var: ctk.BooleanVar,
+        select_chk: ctk.CTkCheckBox,
         file_label: ctk.CTkLabel,
         profile_menu: ctk.CTkOptionMenu,
         track_btn: ctk.CTkButton,
@@ -92,10 +125,13 @@ class _TaskRowWidgets:
         status_label: ctk.CTkLabel,
         progress_bar: ctk.CTkProgressBar,
         preview_btn: ctk.CTkButton,
-        remove_btn: ctk.CTkButton,
     ) -> None:
+        self.task = task
         self.folder = folder
+        self.folder_key = folder_key
         self.frame = frame
+        self.select_var = select_var
+        self.select_chk = select_chk
         self.file_label = file_label
         self.profile_menu = profile_menu
         self.track_btn = track_btn
@@ -105,11 +141,10 @@ class _TaskRowWidgets:
         self.status_label = status_label
         self.progress_bar = progress_bar
         self.preview_btn = preview_btn
-        self.remove_btn = remove_btn
 
 
 class SmartFileTable(ctk.CTkFrame):
-    """Tabla central en tiempo real con estado, peso, perfil editable y acciones por archivo."""
+    """Tabla central en tiempo real con selección por archivo/carpeta/global, perfil y estado."""
 
     def __init__(
         self,
@@ -119,8 +154,8 @@ class SmartFileTable(ctk.CTkFrame):
         on_invert_change: Callable[[FileTask, bool], None],
         on_select_track: Callable[[FileTask], None],
         on_preview: Callable[[FileTask], None],
-        on_remove: Callable[[FileTask], None],
         on_equal_lr_change: Callable[[FileTask, bool], None] | None = None,
+        on_selection_change: Callable[[FileTask, bool], None] | None = None,
     ) -> None:
         super().__init__(master, fg_color="#0F172A", corner_radius=10)
         self.translator = translator
@@ -129,12 +164,13 @@ class SmartFileTable(ctk.CTkFrame):
         self.on_equal_lr_change = on_equal_lr_change
         self.on_select_track = on_select_track
         self.on_preview = on_preview
-        self.on_remove = on_remove
+        self.on_selection_change = on_selection_change
 
         self._rows: dict[str, _TaskRowWidgets] = {}
-        self._folder_headers: list[ctk.CTkFrame] = []
-        self._last_folder_key: str | None = None
+        self._folder_headers: dict[str, _FolderHeaderWidgets] = {}
+        self._folder_order: list[str] = []
         self._next_grid_row: int = 0
+        self._controls_enabled: bool = True
         self._profile_label_to_enum: dict[str, MediaProfile] = {
             self.translator.get_profile_label(p): p for p in MediaProfile
         }
@@ -163,8 +199,33 @@ class SmartFileTable(ctk.CTkFrame):
         for idx, w in enumerate(weights):
             header.grid_columnconfigure(idx, weight=w)
 
-        cols = [
-            self.translator.t("col.file"),
+        col0_box = ctk.CTkFrame(header, fg_color="transparent")
+        col0_box.grid(row=0, column=0, sticky="ew", padx=(22, 8), pady=4)
+
+        self.select_all_var = ctk.BooleanVar(value=False)
+        self.select_all_chk = ctk.CTkCheckBox(
+            col0_box,
+            text="",
+            variable=self.select_all_var,
+            width=22,
+            checkbox_width=17,
+            checkbox_height=17,
+            border_color="#94A3B8",
+            state="disabled",
+            command=self._handle_select_all_toggle,
+        )
+        self.select_all_chk.pack(side="left", padx=(0, 6))
+
+        self.file_header_label = ctk.CTkLabel(
+            col0_box,
+            text=self.translator.t("col.file"),
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color="#E2E8F0",
+            anchor="w",
+        )
+        self.file_header_label.pack(side="left", fill="x", expand=True)
+
+        other_cols = [
             self.translator.t("col.size_duration"),
             self.translator.t("col.profile"),
             self.translator.t("col.track_lr"),
@@ -172,7 +233,7 @@ class SmartFileTable(ctk.CTkFrame):
             self.translator.t("col.status"),
             self.translator.t("col.actions"),
         ]
-        for idx, title in enumerate(cols):
+        for idx, title in enumerate(other_cols, start=1):
             lbl = ctk.CTkLabel(
                 header,
                 text=title,
@@ -182,7 +243,7 @@ class SmartFileTable(ctk.CTkFrame):
             )
             lbl.grid(row=0, column=idx, sticky="ew", padx=8, pady=6)
 
-    def _create_folder_header(self, folder: Path, grid_row: int) -> ctk.CTkFrame:
+    def _create_folder_header(self, folder: Path, fkey: str, grid_row: int) -> _FolderHeaderWidgets:
         banner = ctk.CTkFrame(self.scroll, fg_color="#172554", corner_radius=6)
         banner.grid(
             row=grid_row,
@@ -191,67 +252,138 @@ class SmartFileTable(ctk.CTkFrame):
             padx=4,
             pady=(10, 2) if grid_row > 0 else (4, 2),
         )
-        ctk.CTkLabel(
+
+        select_var = ctk.BooleanVar(value=True)
+        select_chk = ctk.CTkCheckBox(
+            banner,
+            text="",
+            variable=select_var,
+            width=22,
+            checkbox_width=17,
+            checkbox_height=17,
+            border_color="#94A3B8",
+            state="normal" if self._controls_enabled else "disabled",
+            command=lambda fk=fkey: self._handle_folder_toggle(fk),
+        )
+        select_chk.pack(side="left", padx=(10, 6), pady=5)
+
+        label = ctk.CTkLabel(
             banner,
             text=format_folder_header_text(folder),
             font=ctk.CTkFont(size=11, weight="bold"),
             text_color="#93C5FD",
             anchor="w",
-        ).pack(fill="x", padx=10, pady=5)
-        self._folder_headers.append(banner)
-        return banner
+        )
+        label.pack(side="left", fill="x", expand=True, padx=(0, 10), pady=5)
+
+        hdr = _FolderHeaderWidgets(
+            folder=folder,
+            folder_key=fkey,
+            frame=banner,
+            select_var=select_var,
+            select_chk=select_chk,
+            label=label,
+        )
+        self._folder_headers[fkey] = hdr
+        return hdr
 
     def _relayout_rows(self) -> None:
-        for hdr in self._folder_headers:
-            hdr.destroy()
-        self._folder_headers.clear()
         self._next_grid_row = 0
-        self._last_folder_key = None
 
         if not self._rows:
+            for hdr in self._folder_headers.values():
+                hdr.frame.destroy()
+            self._folder_headers.clear()
+            self._folder_order.clear()
             self.empty_label.grid(row=0, column=0, pady=48, padx=20)
+            self._sync_selection_headers()
             return
 
-        for r in self._rows.values():
-            folder_key = os.path.normcase(str(r.folder))
-            if folder_key != self._last_folder_key:
-                self._create_folder_header(r.folder, self._next_grid_row)
-                self._next_grid_row += 1
-                self._last_folder_key = folder_key
-            r.frame.grid_configure(row=self._next_grid_row)
+        grouped: dict[str, list[_TaskRowWidgets]] = {}
+        for row in self._rows.values():
+            grouped.setdefault(row.folder_key, []).append(row)
+
+        # Eliminar cabeceras huérfanas y conservar el orden de carpetas existentes
+        active_order = [fk for fk in self._folder_order if fk in grouped]
+        for fk in grouped:
+            if fk not in active_order:
+                active_order.append(fk)
+        for fk in list(self._folder_headers.keys()):
+            if fk not in grouped:
+                self._folder_headers.pop(fk).frame.destroy()
+        self._folder_order = active_order
+
+        for fk in self._folder_order:
+            rows_in_folder = grouped[fk]
+            hdr = self._folder_headers.get(fk)
+            if hdr is None:
+                self._create_folder_header(rows_in_folder[0].folder, fk, self._next_grid_row)
+            else:
+                hdr.frame.grid_configure(
+                    row=self._next_grid_row,
+                    pady=(10, 2) if self._next_grid_row > 0 else (4, 2),
+                )
             self._next_grid_row += 1
 
+            for r in rows_in_folder:
+                r.frame.grid_configure(row=self._next_grid_row)
+                self._next_grid_row += 1
+
+        self._sync_selection_headers()
+
     def add_task(self, task: FileTask) -> None:
-        """Añade una nueva fila a la Tabla Inteligente (con cabecera si cambia de carpeta)."""
+        """Añade una nueva fila a la Tabla Inteligente (agrupada bajo su carpeta)."""
         if task.task_id in self._rows:
             self.update_task(task)
             return
 
         self.empty_label.grid_forget()
         folder = task.source_path.parent
-        folder_key = os.path.normcase(str(folder))
-        if folder_key != self._last_folder_key:
-            self._create_folder_header(folder, self._next_grid_row)
+        fkey = _folder_key(folder)
+
+        needs_relayout = fkey in self._folder_headers and (
+            not self._folder_order or self._folder_order[-1] != fkey
+        )
+        if fkey not in self._folder_headers:
+            self._create_folder_header(folder, fkey, self._next_grid_row)
+            self._folder_order.append(fkey)
             self._next_grid_row += 1
-            self._last_folder_key = folder_key
 
         row_idx = self._next_grid_row
         self._next_grid_row += 1
 
-        row_frame = ctk.CTkFrame(self.scroll, fg_color="#111C33", corner_radius=8)
+        row_frame = ctk.CTkFrame(self.scroll, fg_color=_ROW_BG_SELECTED, corner_radius=8)
         row_frame.grid(row=row_idx, column=0, sticky="ew", padx=4, pady=4)
         for col, w in enumerate((3, 2, 2, 3, 2, 2, 1)):
             row_frame.grid_columnconfigure(col, weight=w)
 
+        file_box = ctk.CTkFrame(row_frame, fg_color="transparent")
+        file_box.grid(row=0, column=0, sticky="ew", padx=(10, 8), pady=6)
+
+        select_var = ctk.BooleanVar(value=task.selected)
+        select_chk = ctk.CTkCheckBox(
+            file_box,
+            text="",
+            variable=select_var,
+            width=22,
+            checkbox_width=17,
+            checkbox_height=17,
+            border_color="#94A3B8",
+            state="normal" if self._controls_enabled else "disabled",
+            command=lambda tid=task.task_id: self._handle_row_toggle(tid),
+        )
+        select_chk.pack(side="left", padx=(0, 6))
+
         file_label = ctk.CTkLabel(
-            row_frame,
+            file_box,
             text=task.source_path.name,
             font=ctk.CTkFont(size=12, weight="bold"),
-            text_color="#F8FAFC",
+            text_color=_FILE_TEXT_SELECTED,
             anchor="w",
-            wraplength=230,
+            justify="left",
+            wraplength=205,
         )
-        file_label.grid(row=0, column=0, sticky="w", padx=8, pady=8)
+        file_label.pack(side="left", fill="x", expand=True)
 
         size_dur_label = ctk.CTkLabel(
             row_frame,
@@ -271,6 +403,7 @@ class SmartFileTable(ctk.CTkFrame):
             width=190,
             height=26,
             font=ctk.CTkFont(size=11),
+            state="normal" if self._controls_enabled else "disabled",
             command=lambda chosen, t=task: self._handle_profile(t, chosen),
         )
         profile_menu.grid(row=0, column=2, sticky="ew", padx=6, pady=6)
@@ -300,6 +433,7 @@ class SmartFileTable(ctk.CTkFrame):
             checkbox_width=15,
             checkbox_height=15,
             font=ctk.CTkFont(size=11),
+            state="normal" if self._controls_enabled else "disabled",
             command=lambda t=task, v=inv_var: self.on_invert_change(t, bool(v.get())),
         )
         invert_chk.pack(anchor="w")
@@ -313,6 +447,7 @@ class SmartFileTable(ctk.CTkFrame):
             checkbox_width=15,
             checkbox_height=15,
             font=ctk.CTkFont(size=11),
+            state="normal" if self._controls_enabled else "disabled",
             command=lambda t=task, v=eq_var: (
                 self.on_equal_lr_change(t, bool(v.get())) if self.on_equal_lr_change else None
             ),
@@ -347,27 +482,21 @@ class SmartFileTable(ctk.CTkFrame):
         preview_btn = ctk.CTkButton(
             actions_box,
             text=self.translator.t("btn.preview_short"),
-            width=46,
+            width=54,
             height=26,
             font=ctk.CTkFont(size=11),
+            state="normal" if self._controls_enabled else "disabled",
             command=lambda t=task: self.on_preview(t),
         )
-        preview_btn.pack(side="left", padx=(0, 4))
-        remove_btn = ctk.CTkButton(
-            actions_box,
-            text=self.translator.t("btn.remove"),
-            width=28,
-            height=26,
-            fg_color="#334155",
-            hover_color="#991B1B",
-            font=ctk.CTkFont(size=11),
-            command=lambda t=task: self.on_remove(t),
-        )
-        remove_btn.pack(side="left")
+        preview_btn.pack(side="left")
 
         self._rows[task.task_id] = _TaskRowWidgets(
+            task=task,
             folder=folder,
+            folder_key=fkey,
             frame=row_frame,
+            select_var=select_var,
+            select_chk=select_chk,
             file_label=file_label,
             profile_menu=profile_menu,
             track_btn=track_btn,
@@ -377,15 +506,19 @@ class SmartFileTable(ctk.CTkFrame):
             status_label=status_label,
             progress_bar=progress_bar,
             preview_btn=preview_btn,
-            remove_btn=remove_btn,
         )
+        if needs_relayout:
+            self._relayout_rows()
         self.update_task(task)
 
     def update_task(self, task: FileTask) -> None:
-        """Actualiza estado, progreso, niveles y pista de una tarea existente."""
+        """Actualiza estado, selección, progreso, niveles y pista de una tarea existente."""
         row = self._rows.get(task.task_id)
         if row is None:
             return
+
+        row.select_var.set(task.selected)
+        self._apply_row_selection_style(row)
 
         if task.output_path is not None and task.status == TaskStatus.COMPLETED:
             row.file_label.configure(text=f"{task.source_path.name}\n→ {task.output_path.name}")
@@ -417,35 +550,116 @@ class SmartFileTable(ctk.CTkFrame):
             text_color=_STATUS_COLORS.get(task.status, "#CBD5E1"),
         )
         row.progress_bar.set(max(0.0, min(1.0, task.progress)))
+        self._sync_selection_headers()
 
-    def remove_task(self, task_id: str) -> None:
-        """Elimina una fila de la tabla y reorganiza cabeceras de carpeta."""
-        row = self._rows.pop(task_id, None)
-        if row is not None:
-            row.frame.destroy()
-        self._relayout_rows()
+    def set_task_selected(self, task_id: str, selected: bool) -> None:
+        """Selecciona o deselecciona un archivo concreto y sincroniza cabeceras."""
+        row = self._rows.get(task_id)
+        if row is None:
+            return
+        self._apply_task_selection(row, selected, notify=True)
+        self._sync_selection_headers()
+
+    def set_folder_selected(self, folder: Path, selected: bool) -> None:
+        """Selecciona o deselecciona todos los archivos de una carpeta."""
+        fkey = _folder_key(folder)
+        for row in self._rows.values():
+            if row.folder_key == fkey:
+                self._apply_task_selection(row, selected, notify=True)
+        self._sync_selection_headers()
+
+    def set_all_selected(self, selected: bool) -> None:
+        """Selecciona o deselecciona todos los archivos de la tabla."""
+        for row in self._rows.values():
+            self._apply_task_selection(row, selected, notify=True)
+        self._sync_selection_headers()
 
     def clear(self) -> None:
         """Vacía todas las filas y cabeceras de carpeta de la tabla."""
         for task_id in list(self._rows.keys()):
             row = self._rows.pop(task_id)
             row.frame.destroy()
-        for hdr in self._folder_headers:
-            hdr.destroy()
+        for hdr in self._folder_headers.values():
+            hdr.frame.destroy()
         self._folder_headers.clear()
-        self._last_folder_key = None
+        self._folder_order.clear()
         self._next_grid_row = 0
         self.empty_label.grid(row=0, column=0, pady=48, padx=20)
+        self._sync_selection_headers()
 
     def set_controls_enabled(self, enabled: bool) -> None:
         """Habilita o bloquea controles editables durante la ejecución de la cola."""
+        self._controls_enabled = enabled
         state = "normal" if enabled else "disabled"
+        self.select_all_chk.configure(state="normal" if (enabled and self._rows) else "disabled")
+        for hdr in self._folder_headers.values():
+            hdr.select_chk.configure(state=state)
         for row in self._rows.values():
+            row.select_chk.configure(state=state)
             row.profile_menu.configure(state=state)
             row.invert_chk.configure(state=state)
             row.equal_lr_chk.configure(state=state)
             row.preview_btn.configure(state=state)
-            row.remove_btn.configure(state=state)
+
+    def _apply_row_selection_style(self, row: _TaskRowWidgets) -> None:
+        if row.task.selected:
+            row.frame.configure(fg_color=_ROW_BG_SELECTED)
+            row.file_label.configure(text_color=_FILE_TEXT_SELECTED)
+        else:
+            row.frame.configure(fg_color=_ROW_BG_UNSELECTED)
+            row.file_label.configure(text_color=_FILE_TEXT_UNSELECTED)
+
+    def _apply_task_selection(
+        self,
+        row: _TaskRowWidgets,
+        selected: bool,
+        *,
+        notify: bool,
+    ) -> None:
+        changed = row.task.selected != selected
+        row.task.selected = selected
+        row.select_var.set(selected)
+        self._apply_row_selection_style(row)
+        if notify and changed and self.on_selection_change is not None:
+            self.on_selection_change(row.task, selected)
+
+    def _sync_selection_headers(self) -> None:
+        if not self._rows:
+            self.select_all_var.set(False)
+            self.select_all_chk.configure(state="disabled")
+            self.file_header_label.configure(text=self.translator.t("col.file"))
+            return
+
+        for fkey, hdr in self._folder_headers.items():
+            folder_rows = [r for r in self._rows.values() if r.folder_key == fkey]
+            hdr.select_var.set(bool(folder_rows) and all(r.task.selected for r in folder_rows))
+
+        total = len(self._rows)
+        selected_count = sum(1 for r in self._rows.values() if r.task.selected)
+        self.select_all_var.set(selected_count == total)
+        self.select_all_chk.configure(state="normal" if self._controls_enabled else "disabled")
+        self.file_header_label.configure(
+            text=f"{self.translator.t('col.file')} ({selected_count}/{total})"
+        )
+
+    def _handle_row_toggle(self, task_id: str) -> None:
+        row = self._rows.get(task_id)
+        if row is None:
+            return
+        self._apply_task_selection(row, bool(row.select_var.get()), notify=True)
+        self._sync_selection_headers()
+
+    def _handle_folder_toggle(self, fkey: str) -> None:
+        hdr = self._folder_headers.get(fkey)
+        if hdr is None:
+            return
+        self.set_folder_selected(hdr.folder, bool(hdr.select_var.get()))
+
+    def _handle_select_all_toggle(self) -> None:
+        if not self._rows:
+            self.select_all_var.set(False)
+            return
+        self.set_all_selected(bool(self.select_all_var.get()))
 
     def _handle_profile(self, task: FileTask, chosen_label: str) -> None:
         new_profile = self._profile_label_to_enum.get(chosen_label)

@@ -20,11 +20,15 @@ Todos los vídeos procesados se guardan en un formato estándar y compatible: **
 ## 3. Cómo usar la aplicación
 
 1. **Cargar vídeos**: añade uno o varios vídeos compatibles (`.mp4`, `.mkv`, `.mov`, `.mts`) o una carpeta. Al elegir una carpeta, Normaliza buscará **recursivamente también en todas sus subcarpetas**, excluyendo automáticamente cualquier carpeta **`Original`** y cualquier fichero ya procesado con sufijo **`_N`**.
-2. **Revisar la Tabla Inteligente**:
-   - Cuando cargues **carpetas y subcarpetas**, Normaliza inserta una **línea informativa de carpeta** (`📁 <nombre> — <ruta>`) cada vez que hay un salto de carpeta para que sepas en todo momento a qué directorio pertenecen los vídeos (actualizándose automáticamente si eliminas elementos).
+2. **Revisar y seleccionar vídeos en la Tabla Inteligente**:
+   - **Selección con casillas (tics)**:
+     - Cada vídeo tiene un **tic a la izquierda** para seleccionarlo o deseleccionarlo individualmente (los vídeos desmarcados se atenúan visualmente y se omiten al pulsar **Iniciar normalización**).
+     - En la cabecera de la columna **`Archivo (seleccionados/total)`** dispones de un **tic global** para seleccionar o deseleccionar toda la lista de una vez.
+     - Cuando cargues **carpetas y subcarpetas**, Normaliza agrupa los vídeos bajo su **línea informativa de carpeta** (`📁 <nombre> — <ruta>`) con un **tic al lado de cada carpeta** para seleccionar o deseleccionar de golpe todos los vídeos de ese directorio.
+     - Si deseas vaciar por completo el listado actual, utiliza el botón **Limpiar lista** de la barra superior.
    - Verás el nombre del archivo, su peso en disco, el perfil detectado, los valores en dB y el estado/progreso en tiempo real.
    - Si en un vídeo necesitas cambiar el perfil detectado, **invertir los canales L/R** (`Inv. L/R`, si el idioma principal viniera en el canal izquierdo) o marcar **`Igual L y R`** (para **no aplicar** la atenuación de `-15 dB` al canal izquierdo y normalizar L exactamente igual que R, tanto al procesar como en la preescucha de `10 s`), podrás ajustarlo directamente en la tabla.
-   - En la columna **Pista / L↔R**, los vídeos con **una única pista de audio** muestran de forma clara **`✓ Estéreo`**, **`✓ Mono`** o **`✓ Única`** (confirmada automáticamente, sin códigos técnicos `#0`/`#1`). Si un vídeo tiene **varias pistas de audio (multipista)** —por ejemplo `E`, `E-F`, `E-G`, `E-I`, `E-S`—, Normaliza mostrará el nombre real de la pista preseleccionada (p. ej. `? E-S` para Español) y te pedirá confirmar que es la correcta antes de generar el MP4 final.
+   - En la columna **Pista / L↔R**, los vídeos con **una única pista de audio** muestran de forma clara **`✓ Estéreo`**, **`✓ Mono`** o **`✓ Única`** (confirmada automáticamente, sin códigos técnicos `#0`/`#1`). Si un vídeo tiene **varias pistas de audio (multipista)** —por ejemplo `E`, `E-F`, `E-G`, `E-I`, `E-S`—, Normaliza mostrará el nombre real de la pista preseleccionada (p. ej. `? E-S` para Español) y te pedirá confirmar la pista de los vídeos multipista seleccionados antes de generar el MP4 final.
    - Puedes usar el botón de **preescucha (10 segundos)** para comparar **ANTES · Escuchar ORIGINAL** y **DESPUÉS · Escuchar PROCESADO**, y pulsar **`+20 s`** para ir desplazando la muestra a distintos tramos del vídeo sin esperar a procesarlo completo.
 
    ![Pestaña Procesado — Tabla Inteligente](Capturas/Principal.png)

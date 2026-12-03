@@ -24,7 +24,6 @@ _ES_CATALOG: dict[str, str] = {
     "btn.start": "Iniciar normalización",
     "btn.cancel": "Cancelar",
     "btn.preview_short": "▶ 10s",
-    "btn.remove": "✕",
     "btn.track_select": "Pista",
     "track.single_mono": "Mono",
     "track.single_stereo": "Estéreo",
