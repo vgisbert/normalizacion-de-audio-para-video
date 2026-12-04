@@ -47,6 +47,7 @@ from src.core.probe import probe_media
 from src.core.worker import ProcessingWorker
 from src.gui.dialogs import PreviewDialog, confirm_multitrack_dialog
 from src.gui.file_table import SmartFileTable
+from src.gui.help_widgets import HelpButton, attach_hint
 from src.i18n.translator import Translator
 from src.startup.ffmpeg_manager import FFmpegManager
 from src.utils.naming import is_already_normalized, scan_video_folder
@@ -78,6 +79,7 @@ class NormalizaApp(ctk.CTk):
         self._active_cancel_event: threading.Event | None = None
         self._busy: bool = False
         self._indeterminate_active: bool = False
+        self.help_buttons: dict[str, HelpButton] = {}
 
         self.title(f"{self.translator.t('app.title')} ({APP_VERSION})")
         self.geometry("1180x700")
@@ -140,6 +142,11 @@ class NormalizaApp(ctk.CTk):
             width=140,
         )
         self.btn_add_files.pack(side="left", padx=(0, 8))
+        attach_hint(
+            self.btn_add_files,
+            self.translator,
+            lambda: "add_files_audio" if self._is_audio_mode() else "add_files_video",
+        )
 
         self.btn_add_folder = ctk.CTkButton(
             toolbar,
@@ -148,6 +155,11 @@ class NormalizaApp(ctk.CTk):
             width=140,
         )
         self.btn_add_folder.pack(side="left", padx=(0, 8))
+        attach_hint(
+            self.btn_add_folder,
+            self.translator,
+            lambda: "add_folder_audio" if self._is_audio_mode() else "add_folder_video",
+        )
 
         self.btn_clear = ctk.CTkButton(
             toolbar,
@@ -158,6 +170,7 @@ class NormalizaApp(ctk.CTk):
             width=120,
         )
         self.btn_clear.pack(side="left", padx=(0, 8))
+        attach_hint(self.btn_clear, self.translator, "clear_list")
 
         self.btn_open_dir = ctk.CTkButton(
             toolbar,
@@ -168,6 +181,7 @@ class NormalizaApp(ctk.CTk):
             width=120,
         )
         self.btn_open_dir.pack(side="left")
+        attach_hint(self.btn_open_dir, self.translator, "open_output_dir")
 
         self.channel_badge = ctk.CTkLabel(
             toolbar,
@@ -176,6 +190,7 @@ class NormalizaApp(ctk.CTk):
             text_color="#38BDF8",
         )
         self.channel_badge.pack(side="right", padx=6)
+        attach_hint(self.channel_badge, self.translator, "channel_badge")
 
         self.file_table = SmartFileTable(
             parent,
@@ -211,14 +226,14 @@ class NormalizaApp(ctk.CTk):
 
         # Columna izquierda — 1) Filtro pasa banda
         bp_card = ctk.CTkFrame(col_left, fg_color="#0F172A", corner_radius=10)
-        bp_card.grid(row=0, column=0, sticky="ew", pady=(0, 8))
-        bp_card.grid_columnconfigure(3, weight=1)
+        bp_card.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        bp_card.grid_columnconfigure(2, weight=1)
 
         ctk.CTkLabel(
             bp_card,
             text=self.translator.t("settings.bandpass_title"),
             font=ctk.CTkFont(size=13, weight="bold"),
-        ).grid(row=0, column=0, columnspan=4, sticky="w", padx=14, pady=(8, 2))
+        ).grid(row=0, column=0, columnspan=4, sticky="w", padx=14, pady=(6, 1))
 
         ctk.CTkLabel(
             bp_card,
@@ -228,34 +243,51 @@ class NormalizaApp(ctk.CTk):
             wraplength=420,
             justify="left",
             anchor="w",
-        ).grid(row=1, column=0, columnspan=4, sticky="w", padx=14, pady=(0, 6))
+        ).grid(row=1, column=0, columnspan=4, sticky="w", padx=14, pady=(0, 4))
 
         self.low_hz_var = ctk.StringVar(value=str(self.settings.bandpass_low_hz))
         self.high_hz_var = ctk.StringVar(value=str(self.settings.bandpass_high_hz))
 
-        ctk.CTkLabel(bp_card, text=self.translator.t("settings.low_hz"), font=ctk.CTkFont(size=12)).grid(
-            row=2, column=0, padx=(14, 6), pady=(0, 8), sticky="w"
-        )
-        ctk.CTkEntry(bp_card, textvariable=self.low_hz_var, width=74, height=25).grid(
-            row=2, column=1, padx=(0, 14), pady=(0, 8), sticky="w"
-        )
-        ctk.CTkLabel(bp_card, text=self.translator.t("settings.high_hz"), font=ctk.CTkFont(size=12)).grid(
-            row=2, column=2, padx=(0, 6), pady=(0, 8), sticky="w"
-        )
-        ctk.CTkEntry(bp_card, textvariable=self.high_hz_var, width=74, height=25).grid(
-            row=2, column=3, padx=(0, 14), pady=(0, 8), sticky="w"
-        )
+        low_hz_lbl = ctk.CTkLabel(bp_card, text=self.translator.t("settings.low_hz"), font=ctk.CTkFont(size=12))
+        low_hz_lbl.grid(row=2, column=0, padx=(14, 6), pady=(0, 4), sticky="w")
+        self.low_hz_entry = ctk.CTkEntry(bp_card, textvariable=self.low_hz_var, width=66, height=24)
+        self.low_hz_entry.grid(row=2, column=1, padx=(0, 8), pady=(0, 4), sticky="w")
+        ctk.CTkLabel(
+            bp_card,
+            text=self.translator.t("settings.low_hz_hint"),
+            font=ctk.CTkFont(size=11),
+            text_color="#94A3B8",
+        ).grid(row=2, column=2, padx=(0, 6), pady=(0, 4), sticky="w")
+        self.help_buttons["bandpass_low"] = HelpButton(bp_card, translator=self.translator, topic="bandpass_low")
+        self.help_buttons["bandpass_low"].grid(row=2, column=3, padx=(0, 12), pady=(0, 4), sticky="e")
+        attach_hint(low_hz_lbl, self.translator, "bandpass_low")
+        attach_hint(self.low_hz_entry, self.translator, "bandpass_low")
+
+        high_hz_lbl = ctk.CTkLabel(bp_card, text=self.translator.t("settings.high_hz"), font=ctk.CTkFont(size=12))
+        high_hz_lbl.grid(row=3, column=0, padx=(14, 6), pady=(0, 6), sticky="w")
+        self.high_hz_entry = ctk.CTkEntry(bp_card, textvariable=self.high_hz_var, width=66, height=24)
+        self.high_hz_entry.grid(row=3, column=1, padx=(0, 8), pady=(0, 6), sticky="w")
+        ctk.CTkLabel(
+            bp_card,
+            text=self.translator.t("settings.high_hz_hint"),
+            font=ctk.CTkFont(size=11),
+            text_color="#94A3B8",
+        ).grid(row=3, column=2, padx=(0, 6), pady=(0, 6), sticky="w")
+        self.help_buttons["bandpass_high"] = HelpButton(bp_card, translator=self.translator, topic="bandpass_high")
+        self.help_buttons["bandpass_high"].grid(row=3, column=3, padx=(0, 12), pady=(0, 6), sticky="e")
+        attach_hint(high_hz_lbl, self.translator, "bandpass_high")
+        attach_hint(self.high_hz_entry, self.translator, "bandpass_high")
 
         # Columna izquierda — 2) Modo de normalización (LUFS / Pico) y diferencial L/R
         norm_card = ctk.CTkFrame(col_left, fg_color="#0F172A", corner_radius=10)
-        norm_card.grid(row=1, column=0, sticky="ew", pady=(0, 8))
+        norm_card.grid(row=1, column=0, sticky="ew", pady=(0, 6))
         norm_card.grid_columnconfigure(2, weight=1)
 
         ctk.CTkLabel(
             norm_card,
             text=self.translator.t("settings.norm_title"),
             font=ctk.CTkFont(size=13, weight="bold"),
-        ).grid(row=0, column=0, columnspan=3, sticky="w", padx=14, pady=(8, 2))
+        ).grid(row=0, column=0, columnspan=4, sticky="w", padx=14, pady=(6, 1))
 
         ctk.CTkLabel(
             norm_card,
@@ -265,7 +297,7 @@ class NormalizaApp(ctk.CTk):
             wraplength=420,
             justify="left",
             anchor="w",
-        ).grid(row=1, column=0, columnspan=3, sticky="w", padx=14, pady=(0, 6))
+        ).grid(row=1, column=0, columnspan=4, sticky="w", padx=14, pady=(0, 4))
 
         self._norm_label_to_mode = {
             self.translator.t("settings.norm_mode_lufs"): NormalizationMode.LUFS.value,
@@ -279,44 +311,65 @@ class NormalizaApp(ctk.CTk):
         self.norm_mode_var = ctk.StringVar(value=initial_norm_label)
         self.lufs_target_var = ctk.StringVar(value=f"{self.settings.lufs_target:.1f}")
 
-        ctk.CTkLabel(norm_card, text=self.translator.t("settings.norm_mode_label"), font=ctk.CTkFont(size=12)).grid(
-            row=2, column=0, padx=(14, 8), pady=(0, 6), sticky="w"
+        norm_mode_lbl = ctk.CTkLabel(
+            norm_card,
+            text=self.translator.t("settings.norm_mode_label"),
+            font=ctk.CTkFont(size=12),
         )
+        norm_mode_lbl.grid(row=2, column=0, padx=(14, 6), pady=(0, 4), sticky="w")
         self.norm_mode_menu = ctk.CTkOptionMenu(
             norm_card,
             values=list(self._norm_label_to_mode.keys()),
             variable=self.norm_mode_var,
-            width=260,
-            height=25,
+            width=250,
+            height=24,
             command=self._on_norm_mode_selected,
         )
-        self.norm_mode_menu.grid(row=2, column=1, columnspan=2, padx=(0, 14), pady=(0, 6), sticky="w")
+        self.norm_mode_menu.grid(row=2, column=1, columnspan=2, padx=(0, 6), pady=(0, 4), sticky="w")
+        self.help_buttons["norm_mode"] = HelpButton(norm_card, translator=self.translator, topic="norm_mode")
+        self.help_buttons["norm_mode"].grid(row=2, column=3, padx=(0, 12), pady=(0, 4), sticky="e")
+        attach_hint(norm_mode_lbl, self.translator, "norm_mode")
+        attach_hint(self.norm_mode_menu, self.translator, "norm_mode")
 
-        ctk.CTkLabel(norm_card, text=self.translator.t("settings.lufs_target_label"), font=ctk.CTkFont(size=12)).grid(
-            row=3, column=0, padx=(14, 8), pady=(0, 6), sticky="w"
+        lufs_lbl = ctk.CTkLabel(
+            norm_card,
+            text=self.translator.t("settings.lufs_target_label"),
+            font=ctk.CTkFont(size=12),
         )
-        self.lufs_entry = ctk.CTkEntry(norm_card, textvariable=self.lufs_target_var, width=74, height=25)
-        self.lufs_entry.grid(row=3, column=1, padx=(0, 10), pady=(0, 6), sticky="w")
+        lufs_lbl.grid(row=3, column=0, padx=(14, 6), pady=(0, 4), sticky="w")
+        self.lufs_entry = ctk.CTkEntry(norm_card, textvariable=self.lufs_target_var, width=66, height=24)
+        self.lufs_entry.grid(row=3, column=1, padx=(0, 8), pady=(0, 4), sticky="w")
         ctk.CTkLabel(
             norm_card,
-            text="(-24.0 a -12.0 · defecto: -16.0)",
+            text=self.translator.t("settings.lufs_target_hint"),
             font=ctk.CTkFont(size=11),
             text_color="#94A3B8",
-        ).grid(row=3, column=2, padx=(0, 14), pady=(0, 6), sticky="w")
+        ).grid(row=3, column=2, padx=(0, 6), pady=(0, 4), sticky="w")
+        self.help_buttons["lufs_target"] = HelpButton(norm_card, translator=self.translator, topic="lufs_target")
+        self.help_buttons["lufs_target"].grid(row=3, column=3, padx=(0, 12), pady=(0, 4), sticky="e")
+        attach_hint(lufs_lbl, self.translator, "lufs_target")
+        attach_hint(self.lufs_entry, self.translator, "lufs_target")
         self._sync_lufs_entry_state()
 
         self.rms_diff_var = ctk.StringVar(value=f"{self.settings.channel_rms_diff_db:.1f}")
-        ctk.CTkLabel(norm_card, text="Diferencial L/R (dB RMS):", font=ctk.CTkFont(size=12)).grid(
-            row=4, column=0, padx=(14, 8), pady=(0, 8), sticky="w"
+        rms_diff_lbl = ctk.CTkLabel(
+            norm_card,
+            text=self.translator.t("settings.rms_diff_short_label"),
+            font=ctk.CTkFont(size=12),
         )
-        self.rms_diff_entry = ctk.CTkEntry(norm_card, textvariable=self.rms_diff_var, width=74, height=25)
-        self.rms_diff_entry.grid(row=4, column=1, padx=(0, 10), pady=(0, 8), sticky="w")
+        rms_diff_lbl.grid(row=4, column=0, padx=(14, 6), pady=(0, 6), sticky="w")
+        self.rms_diff_entry = ctk.CTkEntry(norm_card, textvariable=self.rms_diff_var, width=66, height=24)
+        self.rms_diff_entry.grid(row=4, column=1, padx=(0, 8), pady=(0, 6), sticky="w")
         ctk.CTkLabel(
             norm_card,
             text=self.translator.t("settings.rms_diff_hint"),
             font=ctk.CTkFont(size=11),
             text_color="#94A3B8",
-        ).grid(row=4, column=2, padx=(0, 14), pady=(0, 8), sticky="w")
+        ).grid(row=4, column=2, padx=(0, 6), pady=(0, 6), sticky="w")
+        self.help_buttons["rms_diff"] = HelpButton(norm_card, translator=self.translator, topic="rms_diff")
+        self.help_buttons["rms_diff"].grid(row=4, column=3, padx=(0, 12), pady=(0, 6), sticky="e")
+        attach_hint(rms_diff_lbl, self.translator, "rms_diff")
+        attach_hint(self.rms_diff_entry, self.translator, "rms_diff")
 
         # Columna izquierda — 3) Idioma (fase posterior a depuración)
         lang_card = ctk.CTkFrame(col_left, fg_color="#0F172A", corner_radius=10)
@@ -326,22 +379,30 @@ class NormalizaApp(ctk.CTk):
             lang_card,
             text=self.translator.t("settings.language_title"),
             font=ctk.CTkFont(size=13, weight="bold"),
-        ).pack(anchor="w", padx=14, pady=(8, 2))
+        ).pack(anchor="w", padx=14, pady=(6, 2))
 
         lang_row = ctk.CTkFrame(lang_card, fg_color="transparent")
-        lang_row.pack(fill="x", padx=14, pady=(2, 4))
-        ctk.CTkLabel(lang_row, text=self.translator.t("settings.language_label"), font=ctk.CTkFont(size=12)).pack(
-            side="left", padx=(0, 10)
+        lang_row.pack(fill="x", padx=(14, 12), pady=(1, 3))
+        lang_lbl = ctk.CTkLabel(
+            lang_row,
+            text=self.translator.t("settings.language_label"),
+            font=ctk.CTkFont(size=12),
         )
+        lang_lbl.pack(side="left", padx=(0, 10))
+        default_lang_opt = self.translator.t("settings.language_default_option")
         self.lang_menu = ctk.CTkOptionMenu(
             lang_row,
-            values=["Español (por defecto)", "English", "Français", "Deutsch", "Italiano"],
+            values=[default_lang_opt, "English", "Français", "Deutsch", "Italiano"],
             state="disabled",
             width=210,
-            height=25,
+            height=24,
         )
-        self.lang_menu.set("Español (por defecto)")
+        self.lang_menu.set(default_lang_opt)
         self.lang_menu.pack(side="left")
+        self.help_buttons["language"] = HelpButton(lang_row, translator=self.translator, topic="language")
+        self.help_buttons["language"].pack(side="right")
+        attach_hint(lang_lbl, self.translator, "language")
+        attach_hint(self.lang_menu, self.translator, "language")
 
         ctk.CTkLabel(
             lang_card,
@@ -351,7 +412,7 @@ class NormalizaApp(ctk.CTk):
             wraplength=420,
             justify="left",
             anchor="w",
-        ).pack(anchor="w", padx=14, pady=(2, 8))
+        ).pack(anchor="w", padx=14, pady=(2, 6))
 
         # Columna derecha — 1) Tipo de archivos (Vídeo MP4 / Audio MP3)
         media_card = ctk.CTkFrame(col_right, fg_color="#0F172A", corner_radius=10)
@@ -362,7 +423,7 @@ class NormalizaApp(ctk.CTk):
             media_card,
             text=self.translator.t("settings.media_mode_title"),
             font=ctk.CTkFont(size=13, weight="bold"),
-        ).grid(row=0, column=0, columnspan=2, sticky="w", padx=14, pady=(8, 2))
+        ).grid(row=0, column=0, columnspan=3, sticky="w", padx=14, pady=(8, 2))
 
         ctk.CTkLabel(
             media_card,
@@ -372,7 +433,7 @@ class NormalizaApp(ctk.CTk):
             wraplength=420,
             justify="left",
             anchor="w",
-        ).grid(row=1, column=0, columnspan=2, sticky="w", padx=14, pady=(0, 6))
+        ).grid(row=1, column=0, columnspan=3, sticky="w", padx=14, pady=(0, 6))
 
         self._media_label_to_mode = {
             self.translator.t("settings.media_mode_video"): MediaMode.VIDEO.value,
@@ -385,21 +446,26 @@ class NormalizaApp(ctk.CTk):
         )
         self.media_mode_var = ctk.StringVar(value=initial_media_label)
 
-        ctk.CTkLabel(
+        media_mode_lbl = ctk.CTkLabel(
             media_card,
             text=self.translator.t("settings.media_mode_label"),
             font=ctk.CTkFont(size=12),
-        ).grid(row=2, column=0, padx=(14, 8), pady=(0, 8), sticky="w")
+        )
+        media_mode_lbl.grid(row=2, column=0, padx=(14, 8), pady=(0, 8), sticky="w")
 
         self.media_mode_menu = ctk.CTkOptionMenu(
             media_card,
             values=list(self._media_label_to_mode.keys()),
             variable=self.media_mode_var,
-            width=260,
+            width=255,
             height=25,
             command=self._on_media_mode_selected,
         )
-        self.media_mode_menu.grid(row=2, column=1, padx=(0, 14), pady=(0, 8), sticky="w")
+        self.media_mode_menu.grid(row=2, column=1, padx=(0, 6), pady=(0, 8), sticky="w")
+        self.help_buttons["media_mode"] = HelpButton(media_card, translator=self.translator, topic="media_mode")
+        self.help_buttons["media_mode"].grid(row=2, column=2, padx=(0, 12), pady=(0, 8), sticky="e")
+        attach_hint(media_mode_lbl, self.translator, "media_mode")
+        attach_hint(self.media_mode_menu, self.translator, "media_mode")
 
         # Columna derecha — 2) Rendimiento, paralelismo y aceleración por GPU
         perf_card = ctk.CTkFrame(col_right, fg_color="#0F172A", corner_radius=10)
@@ -410,7 +476,7 @@ class NormalizaApp(ctk.CTk):
             perf_card,
             text=self.translator.t("settings.perf_title"),
             font=ctk.CTkFont(size=13, weight="bold"),
-        ).grid(row=0, column=0, columnspan=3, sticky="w", padx=14, pady=(8, 2))
+        ).grid(row=0, column=0, columnspan=4, sticky="w", padx=14, pady=(8, 2))
 
         ctk.CTkLabel(
             perf_card,
@@ -420,14 +486,15 @@ class NormalizaApp(ctk.CTk):
             wraplength=420,
             justify="left",
             anchor="w",
-        ).grid(row=1, column=0, columnspan=3, sticky="w", padx=14, pady=(0, 6))
+        ).grid(row=1, column=0, columnspan=4, sticky="w", padx=14, pady=(0, 6))
 
         self.max_workers_var = ctk.StringVar(value=str(self.settings.max_workers))
-        ctk.CTkLabel(
+        max_workers_lbl = ctk.CTkLabel(
             perf_card,
             text=self.translator.t("settings.parallel_workers_label"),
             font=ctk.CTkFont(size=12),
-        ).grid(row=2, column=0, padx=(14, 8), pady=(0, 6), sticky="w")
+        )
+        max_workers_lbl.grid(row=2, column=0, padx=(14, 8), pady=(0, 6), sticky="w")
         self.max_workers_entry = ctk.CTkEntry(perf_card, textvariable=self.max_workers_var, width=70, height=25)
         self.max_workers_entry.grid(row=2, column=1, padx=(0, 10), pady=(0, 6), sticky="w")
         ctk.CTkLabel(
@@ -435,7 +502,15 @@ class NormalizaApp(ctk.CTk):
             text=self.translator.t("settings.parallel_workers_hint"),
             font=ctk.CTkFont(size=11),
             text_color="#94A3B8",
-        ).grid(row=2, column=2, padx=(0, 14), pady=(0, 6), sticky="w")
+        ).grid(row=2, column=2, padx=(0, 6), pady=(0, 6), sticky="w")
+        self.help_buttons["parallel_workers"] = HelpButton(
+            perf_card,
+            translator=self.translator,
+            topic="parallel_workers",
+        )
+        self.help_buttons["parallel_workers"].grid(row=2, column=3, padx=(0, 12), pady=(0, 6), sticky="e")
+        attach_hint(max_workers_lbl, self.translator, "parallel_workers")
+        attach_hint(self.max_workers_entry, self.translator, "parallel_workers")
 
         self.hw_accel_info_lbl = ctk.CTkLabel(
             perf_card,
@@ -446,7 +521,8 @@ class NormalizaApp(ctk.CTk):
             justify="left",
             anchor="w",
         )
-        self.hw_accel_info_lbl.grid(row=3, column=0, columnspan=3, sticky="w", padx=14, pady=(0, 8))
+        self.hw_accel_info_lbl.grid(row=3, column=0, columnspan=4, sticky="w", padx=14, pady=(0, 8))
+        attach_hint(self.hw_accel_info_lbl, self.translator, "parallel_workers")
 
         # Columna derecha — 3) Entorno, FFmpeg y Backups
         tools_card = ctk.CTkFrame(col_right, fg_color="#0F172A", corner_radius=10)
@@ -491,35 +567,44 @@ class NormalizaApp(ctk.CTk):
         self.btn_ffmpeg_action = ctk.CTkButton(
             tools_btns,
             text=self.translator.t("btn.check_ffmpeg"),
-            width=205,
+            width=184,
             height=28,
             command=self._on_check_or_download_ffmpeg,
         )
-        self.btn_ffmpeg_action.pack(side="left", padx=(0, 10))
+        self.btn_ffmpeg_action.pack(side="left", padx=(0, 4))
+        attach_hint(self.btn_ffmpeg_action, self.translator, "ffmpeg_tools")
+        self.help_buttons["ffmpeg_tools"] = HelpButton(tools_btns, translator=self.translator, topic="ffmpeg_tools")
+        self.help_buttons["ffmpeg_tools"].pack(side="left", padx=(0, 10))
 
-        ctk.CTkButton(
+        self.btn_create_backup = ctk.CTkButton(
             tools_btns,
             text=self.translator.t("btn.create_backup"),
             fg_color="#334155",
             hover_color="#475569",
-            width=185,
+            width=164,
             height=28,
             command=self._on_create_backup,
-        ).pack(side="left")
+        )
+        self.btn_create_backup.pack(side="left", padx=(0, 4))
+        attach_hint(self.btn_create_backup, self.translator, "backup")
+        self.help_buttons["backup"] = HelpButton(tools_btns, translator=self.translator, topic="backup")
+        self.help_buttons["backup"].pack(side="left")
 
         # Barra inferior fija para guardar o restaurar todos los ajustes
         actions_bar = ctk.CTkFrame(parent, fg_color="#0F172A", corner_radius=10)
         actions_bar.grid(row=1, column=0, sticky="ew", padx=8, pady=(2, 6))
 
-        ctk.CTkButton(
+        self.btn_save_settings = ctk.CTkButton(
             actions_bar,
             text=self.translator.t("btn.save"),
             width=160,
             height=30,
             command=self._on_save_settings,
-        ).pack(side="left", padx=(14, 10), pady=8)
+        )
+        self.btn_save_settings.pack(side="left", padx=(14, 10), pady=8)
+        attach_hint(self.btn_save_settings, self.translator, "save_settings")
 
-        ctk.CTkButton(
+        self.btn_restore_defaults = ctk.CTkButton(
             actions_bar,
             text=self.translator.t("btn.restore_defaults"),
             fg_color="#334155",
@@ -527,7 +612,9 @@ class NormalizaApp(ctk.CTk):
             width=210,
             height=30,
             command=self._on_restore_defaults,
-        ).pack(side="left", pady=8)
+        )
+        self.btn_restore_defaults.pack(side="left", pady=8)
+        attach_hint(self.btn_restore_defaults, self.translator, "restore_defaults")
 
     def _build_footer_activity_bar(self) -> None:
         footer = ctk.CTkFrame(self, fg_color="#0F172A", corner_radius=0, height=74)
@@ -563,6 +650,7 @@ class NormalizaApp(ctk.CTk):
             command=self._on_start_processing,
         )
         self.btn_start.pack(side="left", padx=(0, 10))
+        attach_hint(self.btn_start, self.translator, "start_processing")
 
         self.btn_cancel = ctk.CTkButton(
             right_box,
@@ -576,6 +664,7 @@ class NormalizaApp(ctk.CTk):
             command=self._on_cancel_active_operation,
         )
         self.btn_cancel.pack(side="left")
+        attach_hint(self.btn_cancel, self.translator, "cancel_operation")
 
     # ------------------------------------------------------------------
     # Indicador de actividad y cancelación universal

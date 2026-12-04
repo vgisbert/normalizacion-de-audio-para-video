@@ -10,6 +10,7 @@ from typing import Callable
 import customtkinter as ctk
 
 from src.core.models import FileTask, MediaProfile, TaskStatus
+from src.gui.help_widgets import HelpButton, attach_hint
 from src.i18n.translator import Translator
 
 _STATUS_COLORS: dict[TaskStatus, str] = {
@@ -114,6 +115,7 @@ class _FolderSlot:
     def __init__(
         self,
         parent: ctk.CTkBaseClass,
+        translator: Translator,
         on_toggle: Callable[[_FolderSlot], None],
     ) -> None:
         self.bound_folder_key: str | None = None
@@ -130,6 +132,7 @@ class _FolderSlot:
             command=lambda: on_toggle(self),
         )
         self.select_chk.pack(side="left", padx=(10, 6), pady=5)
+        attach_hint(self.select_chk, translator, "row_select_folder")
 
         self.label = ctk.CTkLabel(
             self.frame,
@@ -175,6 +178,7 @@ class _TaskRowSlot:
             command=lambda: on_row_toggle(self),
         )
         self.select_chk.pack(side="left", padx=(0, 6))
+        attach_hint(self.select_chk, translator, "row_select_file")
 
         self.file_label = ctk.CTkLabel(
             file_box,
@@ -209,6 +213,7 @@ class _TaskRowSlot:
             command=lambda: on_profile_click(self),
         )
         self.profile_btn.grid(row=0, column=2, sticky="ew", padx=6, pady=6)
+        attach_hint(self.profile_btn, translator, "row_profile")
 
         track_lr_box = ctk.CTkFrame(self.frame, fg_color="transparent")
         track_lr_box.grid(row=0, column=3, sticky="ew", padx=4, pady=4)
@@ -222,6 +227,7 @@ class _TaskRowSlot:
             command=lambda: on_track_click(self),
         )
         self.track_btn.pack(side="left", padx=(0, 6))
+        attach_hint(self.track_btn, translator, "row_track")
 
         checks_box = ctk.CTkFrame(track_lr_box, fg_color="transparent")
         checks_box.pack(side="left")
@@ -238,6 +244,7 @@ class _TaskRowSlot:
             command=lambda: on_invert_toggle(self),
         )
         self.invert_chk.pack(anchor="w")
+        attach_hint(self.invert_chk, translator, "row_invert_lr")
 
         self.eq_var = ctk.BooleanVar(value=False)
         self.equal_lr_chk = ctk.CTkCheckBox(
@@ -251,6 +258,7 @@ class _TaskRowSlot:
             command=lambda: on_equal_lr_toggle(self),
         )
         self.equal_lr_chk.pack(anchor="w", pady=(2, 0))
+        attach_hint(self.equal_lr_chk, translator, "row_equal_lr")
 
         self.levels_label = ctk.CTkLabel(
             self.frame,
@@ -260,6 +268,7 @@ class _TaskRowSlot:
             anchor="w",
         )
         self.levels_label.grid(row=0, column=4, sticky="w", padx=8, pady=6)
+        attach_hint(self.levels_label, translator, "row_levels")
 
         status_box = ctk.CTkFrame(self.frame, fg_color="transparent")
         status_box.grid(row=0, column=5, sticky="ew", padx=6, pady=4)
@@ -286,6 +295,7 @@ class _TaskRowSlot:
             command=lambda: on_preview_click(self),
         )
         self.preview_btn.pack(side="left")
+        attach_hint(self.preview_btn, translator, "row_preview")
 
 
 class SmartFileTable(ctk.CTkFrame):
@@ -347,6 +357,7 @@ class SmartFileTable(ctk.CTkFrame):
                 command=lambda chosen=label: self._on_shared_profile_chosen(chosen),
             )
 
+        self.header_help_buttons: dict[str, HelpButton] = {}
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
 
@@ -413,6 +424,7 @@ class SmartFileTable(ctk.CTkFrame):
             command=self._handle_select_all_toggle,
         )
         self.select_all_chk.pack(side="left", padx=(0, 6))
+        attach_hint(self.select_all_chk, self.translator, "row_select_all")
 
         self.file_header_label = ctk.CTkLabel(
             col0_box,
@@ -421,25 +433,46 @@ class SmartFileTable(ctk.CTkFrame):
             text_color="#E2E8F0",
             anchor="w",
         )
-        self.file_header_label.pack(side="left", fill="x", expand=True)
+        self.file_header_label.pack(side="left")
+        attach_hint(self.file_header_label, self.translator, "table_selection")
 
-        other_cols = [
-            self.translator.t("col.size_duration"),
-            self.translator.t("col.profile"),
-            self.translator.t("col.track_lr"),
-            self.translator.t("col.levels"),
-            self.translator.t("col.status"),
-            self.translator.t("col.actions"),
+        sel_help = HelpButton(col0_box, translator=self.translator, topic="table_selection", size=19)
+        sel_help.pack(side="left", padx=(6, 0))
+        self.header_help_buttons["table_selection"] = sel_help
+
+        other_cols: list[tuple[str, str | None]] = [
+            (self.translator.t("col.size_duration"), None),
+            (self.translator.t("col.profile"), "table_profile"),
+            (self.translator.t("col.track_lr"), "table_track_lr"),
+            (self.translator.t("col.levels"), "table_levels"),
+            (self.translator.t("col.status"), None),
+            (self.translator.t("col.actions"), "table_preview"),
         ]
-        for idx, title in enumerate(other_cols, start=1):
-            lbl = ctk.CTkLabel(
-                header,
-                text=title,
-                font=ctk.CTkFont(size=12, weight="bold"),
-                text_color="#E2E8F0",
-                anchor="w",
-            )
-            lbl.grid(row=0, column=idx, sticky="ew", padx=8, pady=6)
+        for idx, (title, help_topic) in enumerate(other_cols, start=1):
+            if help_topic is None:
+                lbl = ctk.CTkLabel(
+                    header,
+                    text=title,
+                    font=ctk.CTkFont(size=12, weight="bold"),
+                    text_color="#E2E8F0",
+                    anchor="w",
+                )
+                lbl.grid(row=0, column=idx, sticky="ew", padx=8, pady=6)
+            else:
+                col_box = ctk.CTkFrame(header, fg_color="transparent")
+                col_box.grid(row=0, column=idx, sticky="ew", padx=8, pady=4)
+                lbl = ctk.CTkLabel(
+                    col_box,
+                    text=title,
+                    font=ctk.CTkFont(size=12, weight="bold"),
+                    text_color="#E2E8F0",
+                    anchor="w",
+                )
+                lbl.pack(side="left")
+                attach_hint(lbl, self.translator, help_topic)
+                hbtn = HelpButton(col_box, translator=self.translator, topic=help_topic, size=19)
+                hbtn.pack(side="left", padx=(5, 0))
+                self.header_help_buttons[help_topic] = hbtn
 
     # ------------------------------------------------------------------
     # API pública
@@ -597,7 +630,9 @@ class SmartFileTable(ctk.CTkFrame):
 
     def _acquire_folder_slot(self, idx: int) -> _FolderSlot:
         while len(self._folder_pool) <= idx:
-            self._folder_pool.append(_FolderSlot(self.viewport, self._handle_folder_slot_toggle))
+            self._folder_pool.append(
+                _FolderSlot(self.viewport, self.translator, self._handle_folder_slot_toggle)
+            )
         return self._folder_pool[idx]
 
     def _acquire_row_slot(self, idx: int) -> _TaskRowSlot:

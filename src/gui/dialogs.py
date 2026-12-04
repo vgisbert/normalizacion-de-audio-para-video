@@ -11,6 +11,7 @@ import customtkinter as ctk
 from src.config import BASE_DIR, PREVIEW_SAMPLE_SECONDS
 from src.core.models import AppLanguage, DspSettings, FileTask, ProcessCancelledError
 from src.core.pipeline import AudioNormalizationPipeline
+from src.gui.help_widgets import HelpButton, attach_hint
 from src.i18n.translator import Translator
 from src.utils.win_icon import apply_window_icon
 
@@ -49,13 +50,20 @@ class MultitrackConfirmDialog(ctk.CTkToplevel):
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(2, weight=1)
 
+        heading_row = ctk.CTkFrame(self, fg_color="transparent")
+        heading_row.grid(row=0, column=0, sticky="ew", padx=20, pady=(18, 6))
+        heading_row.grid_columnconfigure(0, weight=1)
+
         heading = ctk.CTkLabel(
-            self,
+            heading_row,
             text=self.translator.t("dialog.multitrack.heading", name=task.source_path.name),
             font=ctk.CTkFont(size=14, weight="bold"),
             anchor="w",
         )
-        heading.grid(row=0, column=0, sticky="ew", padx=20, pady=(18, 6))
+        heading.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+
+        self.help_btn = HelpButton(heading_row, translator=self.translator, topic="dialog_multitrack")
+        self.help_btn.grid(row=0, column=1, sticky="e")
 
         help_lbl = ctk.CTkLabel(
             self,
@@ -73,6 +81,7 @@ class MultitrackConfirmDialog(ctk.CTkToplevel):
 
         list_frame = ctk.CTkScrollableFrame(self, fg_color="#0F172A", corner_radius=8)
         list_frame.grid(row=2, column=0, sticky="nsew", padx=20, pady=(0, 14))
+        attach_hint(list_frame, self.translator, "dialog_multitrack")
 
         if task.selected_target_stream_index is not None:
             default_idx = task.selected_target_stream_index
@@ -177,12 +186,21 @@ class PreviewDialog(ctk.CTkToplevel):
 
         self.grid_columnconfigure(0, weight=1)
 
+        title_row = ctk.CTkFrame(self, fg_color="transparent")
+        title_row.grid(row=0, column=0, padx=20, pady=(16, 4), sticky="ew")
+        title_row.grid_columnconfigure(0, weight=1)
+
         ctk.CTkLabel(
-            self,
+            title_row,
             text=task.source_path.name,
             font=ctk.CTkFont(size=13, weight="bold"),
-            wraplength=520,
-        ).grid(row=0, column=0, padx=20, pady=(16, 4), sticky="w")
+            wraplength=480,
+            anchor="w",
+            justify="left",
+        ).grid(row=0, column=0, sticky="ew", padx=(0, 8))
+
+        self.help_btn = HelpButton(title_row, translator=self.translator, topic="dialog_preview")
+        self.help_btn.grid(row=0, column=1, sticky="e")
 
         self.segment_lbl = ctk.CTkLabel(
             self,
@@ -217,6 +235,7 @@ class PreviewDialog(ctk.CTkToplevel):
             command=lambda: self._play(self._before_wav),
         )
         self.btn_before.pack(side="left", padx=6)
+        attach_hint(self.btn_before, self.translator, "preview_before")
 
         self.btn_after = ctk.CTkButton(
             self.play_row_1,
@@ -226,6 +245,7 @@ class PreviewDialog(ctk.CTkToplevel):
             command=lambda: self._play(self._after_wav),
         )
         self.btn_after.pack(side="left", padx=6)
+        attach_hint(self.btn_after, self.translator, "preview_after")
 
         self.play_row_2 = ctk.CTkFrame(self, fg_color="transparent")
         self.play_row_2.grid(row=5, column=0, padx=20, pady=(0, 12))
@@ -239,6 +259,7 @@ class PreviewDialog(ctk.CTkToplevel):
             command=self._stop_sound,
         )
         self.btn_stop.pack(side="left", padx=6)
+        attach_hint(self.btn_stop, self.translator, "preview_stop")
 
         self.btn_shift_20 = ctk.CTkButton(
             self.play_row_2,
@@ -250,6 +271,7 @@ class PreviewDialog(ctk.CTkToplevel):
             command=self._on_shift_20,
         )
         self.btn_shift_20.pack(side="left", padx=6)
+        attach_hint(self.btn_shift_20, self.translator, "preview_shift_20")
 
         self.action_btn = ctk.CTkButton(
             self,
